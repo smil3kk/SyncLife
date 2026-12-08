@@ -1,4 +1,4 @@
-import { CalendarDays, Home, ShoppingBag, Sun, Wallet } from 'lucide-react';
+import { Calendar, Home, PawPrint, ShoppingCart, Wallet } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { NavTabId } from '../../types/synclife';
 
@@ -7,12 +7,12 @@ interface BottomNavProps {
   onSelectTab: (tab: NavTabId) => void;
 }
 
-export const NAV_ITEMS: { id: NavTabId; label: string; icon: typeof Sun }[] = [
-  { id: 'today', label: 'Dziś', icon: Sun },
-  { id: 'shopping', label: 'Zakupy', icon: ShoppingBag },
-  { id: 'home-pet', label: 'Dom i Kot', icon: Home },
+export const NAV_ITEMS: { id: NavTabId; label: string; icon: typeof Home }[] = [
+  { id: 'today', label: 'Dziś', icon: Home },
+  { id: 'shopping', label: 'Zakupy', icon: ShoppingCart },
+  { id: 'home-pet', label: 'Dom i Kot', icon: PawPrint },
   { id: 'finance', label: 'Finanse', icon: Wallet },
-  { id: 'plan', label: 'Plan', icon: CalendarDays },
+  { id: 'plan', label: 'Plan', icon: Calendar },
 ];
 
 export function BottomNav({ activeTab, onSelectTab }: BottomNavProps) {

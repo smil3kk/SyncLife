@@ -122,9 +122,11 @@ export interface GroupedShoppingSection {
 const CATEGORY_ORDER: ShoppingCategory[] = [
   'Warzywa i owoce',
   'Nabiał i jajka',
+  'Mięso i ryby',
   'Pieczywo i suche',
   'Dla kota',
   'Chemia i dom',
+  'Inne',
 ];
 
 export function groupShoppingItems(items: ShoppingItem[]): GroupedShoppingSection[] {

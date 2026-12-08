@@ -1,0 +1,3091 @@
+rules_version = '2';
+
+// =============================================================================
+// SyncLife + PulseForge — Shared Cloud Firestore Security Rules (Prototype)
+// =============================================================================
+//
+// Target Firebase Project : operating-platform-jk4jk
+// Target Named Database   : ai-studio-dca1accc-0d44-4b6d-9810-0cc9419d51a8
+// Shared Applications     : PulseForge + SyncLife
+//
+// MERGE NOTE (when combining with PulseForge's production `firestore.rules`):
+// 1. Keep PulseForge's full `match /users/{userId}` validators and ALL other
+//    PulseForge subcollection rules (`dailyHydration`, `dailySteps`,
+//    `dailyDayTypes`, `daily_calorie_adjustments`, `weightLogs`, `sleepLogs`,
+//    `workoutPlans`, `workoutAdaptations`, `customExercises`, `exerciseStats`,
+//    `exerciseNotes`, `chatMessages`, etc.) intact.
+// 2. Simply add SyncLife's 7 optional `{ merge: true }` keys to PulseForge's
+//    `users/{userId}` allowed field whitelist:
+//      `displayName`, `email`, `householdId`, `statusText`, `returnHint`,
+//      `theme`, `fcmTokens`
+// 3. Deploy to the named database via `firebase.json`:
+//      "firestore": {
+//        "database": "ai-studio-dca1accc-0d44-4b6d-9810-0cc9419d51a8",
+//        "rules": "firestore.rules"
+//      }
+//
+// =============================================================================
+// Assumed Data Model
+// =============================================================================
+//
+// 1. Collection: users/{userId}
+//    Owner-only profile document shared by PulseForge and SyncLife.
+//    Contains PII (email, displayName, fcmTokens) -> NEVER readable by non-owners.
+//    SyncLife optional `{ merge: true }` fields:
+//      - displayName: string (optional, 0-80 chars)
+//      - email:       string (optional, 0-120 chars, empty or valid email)
+//      - householdId: string | null (optional, null or valid doc ID)
+//      - statusText:  string (optional, 0-60 chars)
+//      - returnHint:  string (optional, 0-80 chars)
+//      - theme:       string (optional, 1-40 chars)
+//      - fcmTokens:   list<string> (optional, max 20 tokens, each 1-512 chars)
+//    PulseForge profile fields are preserved without blocking; privilege keys
+//    (`role`, `roles`, `isAdmin`, `admin`, `permissions`, `claims`) are blocked.
+//
+// 2. Subcollection: users/{userId}/customQuickProducts/{productId} (INTEGRACJA.md §2.2)
+//    Owner-only, requires parent `users/{userId}` to exist.
+//    Exact 11 keys (hasAll + hasOnly):
+//      - userId:       string (required, immutable, == userId, valid doc ID)
+//      - name:         string (required, 1-80 chars)
+//      - category:     string (required, enum: 'protein' | 'carbs' | 'fat')
+//      - portionLabel: string (required, 1-40 chars)
+//      - baseGrams:    int (required, 1..2000)
+//      - calories:     number (required, 0..5000)
+//      - protein:      number (required, 0..300)
+//      - carbs:        number (required, 0..600)
+//      - fat:          number (required, 0..300)
+//      - createdAt:    timestamp (required, immutable, == request.time on create)
+//      - updatedAt:    timestamp (required, == request.time on create & update)
+//
+// 3. Subcollection: users/{userId}/meals/{mealId} (INTEGRACJA.md §2.3)
+//    Owner-only, requires parent `users/{userId}` to exist.
+//    Exact 14 keys (hasAll + hasOnly):
+//      - userId, dateKey (YYYY-MM-DD), mealType, title (1-120), rawInput (0-1000),
+//        source, ingredients (list<=30 of MealIngredient), totalCalories (0..10000),
+//        totalProtein (0..600), totalCarbs (0..1200), totalFat (0..500),
+//        aiNotes (0-600), createdAt (immutable), updatedAt.
+//
+// 4. Subcollection: users/{userId}/favorite_meals/{favoriteId} (INTEGRACJA.md §2.4)
+//    Owner-only, requires parent `users/{userId}` to exist.
+//    Exact 14 keys (hasAll + hasOnly): identical to `meals`, replacing `dateKey`
+//    with `sourceMealKey` (string, 1-140 chars).
+//
+// 5. Collection: pantry_items/{itemId} (Shared SyncLife + PulseForge)
+//    Accessible to `resource.data.ownerId == request.auth.uid` OR verified member
+//    of `households/{resource.data.householdId}` (via `memberUids`).
+//    Exact 9 keys (hasAll + hasOnly):
+//      - householdId: string (required, immutable, valid doc ID)
+//      - ownerId:     string (required, 'shared' or valid UID)
+//      - name:        string (required, 1-80 chars)
+//      - quantity:    number (required, 0..100000)
+//      - unit:        string (required, enum: 'szt' | 'szt.' | 'g' | 'kg' | 'ml' | 'l' | 'opak.')
+//      - zone:        string (required, enum: 'lodowka' | 'zamrazarka' | 'spizarnia' | 'inne')
+//      - stockLevel:  string (required, enum: 'duzo' | 'malo' | 'konczy_sie' | 'brak' | 'high' | 'medium' | 'low')
+//      - expiryDate:  string | null (required, null or YYYY-MM-DD)
+//      - updatedAt:   timestamp (required, == request.time on create & update)
+//
+// 6. Collection: householdInvites/{inviteCode}
+//    Document ID: {inviteCode} matching `^[A-Z0-9-]{6,24}$` (supports 6-char codes
+//    like `K7M9P2` and legacy `SYNC-7K4M-92`). Exact `get` only; `list` denied.
+//    Exact 4 keys (hasAll + hasOnly): householdId, inviteCode, createdBy, createdAt.
+//
+// 7. Collection: households/{householdId}
+//    Shared 1-to-2 person household readable ONLY when `request.auth.uid in resource.data.memberUids`.
+//    11 required + 13 optional keys (hasAll 11 + hasOnly 24):
+//      - name, inviteCode (immutable), memberUids (1-2 UIDs, 0 only on self-leave),
+//        memberIds (must equal memberUids for backwards compatibility),
+//        members (map<uid, HouseholdMember> matching memberUids),
+//        petName, weeklyBudgetLimit, awayModeActive, createdBy (immutable),
+//        createdAt (immutable), updatedAt,
+//        optional: pinnedNote (0-200), pinnedNoteBy (0-40), pinnedNoteAt (0-40),
+//        favoriteStores (list<=30 of string 1-50),
+//        utilityRates (map: electricityPln, coldWaterPln, hotWaterPln, heatingPln in 0..1000),
+//        awayChecklist (list<=40 of AwayChecklistItem),
+//        familyTrip (map: title, packingItems<=60, jarItems<=60),
+//        emergencyInfo (map: contacts<=15, waterValveLocation, fuseBoxLocation, insurancePolicyNumber),
+//        moveInChecklist (list<=40 of MoveInChecklistItem),
+//        shiftTemplates (list<=30 of ShiftTemplate),
+//        gymWeeklyTargets (map<=2 of uid -> int 1..14),
+//        supplements (list<=20 of SupplementItem),
+//        weeklyBriefing (map | null: updatedAtLabel 1-60, generatedByName 1-40, bestDayForShoppingAndChores/moneyAndWishlist/fridgeAndDinners/catAndDeadlines 1-600).
+//
+// 8. Subcollections under households/{householdId} (all strictly gated by `memberUids`):
+//    - shoppingItems/{itemId}       (12 required + 8 optional Step 4/7 keys)
+//    - notifications/{notifId}      (13 required + optional missingItemIds; only `read` mutable on update)
+//    - pantryItems/{itemId}         (exact 9 keys)
+//    - expenses/{expenseId}         (11 required + 5 optional Step 14 keys; schema.ts Expense)
+//    - savingsGoals/{goalId}        (6 required + 1 optional Step 14 key; schema.ts SavingsGoal)
+//    - chores/{choreId}             (8 required + 5 optional Step 10 keys; schema.ts Chore)
+//    - wishlistItems/{itemId}       (9 required + 3 optional Step 6 keys; WishlistItem)
+//    - apartment_wishlist/{itemId}  (9 required + 3 optional Step 6 keys; Step 6 "Do Mieszkania")
+//    - comparisons/{comparisonId}   (exact 10 keys; Step 7 "AI Porównywarka", immutable)
+//    - meterReadings/{readingId}    (exact 10 keys Step 11 monthly combined OR exact 7 keys legacy)
+//    - vaultDocuments/{docId}       (exact 9 keys; schema.ts VaultDocument + scoped storagePath)
+//    - sharedNotes/{noteId}         (exact 7 keys; schema.ts SharedNote)
+//    - scheduleEvents/{eventId}     (9 required + 3 optional Step 16 keys; schema.ts ScheduleEvent)
+//    - studyExams/{examId}          (9 required + 2 optional Step 17 keys; schema.ts StudyExam)
+//    - gymLogs/{logId}              (7 required + 1 optional Step 17 key; schema.ts GymLog)
+//    - todoItems/{todoId}           (8 required + 1 optional Step 16 key `scope`; private tasks creator-only)
+//    - petCare/{petId}              (exact 7 keys; schema.ts PetCare)
+//    - moveInEntries/{entryId}      (exact 8 keys; Step 13 immutable deposit-proof entries)
+//
+// =============================================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // =========================================================================
+    // Standard Auth & Ownership Helper Functions
+    // =========================================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isAuthenticated() &&
+             request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && request.auth.uid == userId;
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+             request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in resource.data) ||
+             ('uid' in request.resource.data && request.resource.data.uid == resource.data.uid);
+    }
+
+    // =========================================================================
+    // Generic Validation & Scoping Helpers
+    // =========================================================================
+
+    function slHasExactKeys(data, fields) {
+      return data is map &&
+             data.keys().hasAll(fields) &&
+             data.keys().hasOnly(fields);
+    }
+
+    function slAreImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function slIsNumber(val) {
+      return val is int || val is float;
+    }
+
+    function slIsValidDocId(id) {
+      return id is string &&
+             id.matches('^[a-zA-Z0-9_-]{1,128}$');
+    }
+
+    function slIsValidUid(uid) {
+      return uid is string &&
+             uid.size() >= 1 &&
+             uid.size() <= 128;
+    }
+
+    function slIsValidInviteCode(code) {
+      return code is string &&
+             code.size() >= 6 &&
+             code.size() <= 24 &&
+             code.matches('^[A-Z0-9-]{6,24}$');
+    }
+
+    function slIsValidEmail(email) {
+      return email is string &&
+             email.matches('^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$');
+    }
+
+    function slIsValidUrl(url) {
+      return url is string &&
+             url.size() <= 512 &&
+             (url.matches('^https://.*') || url.matches('^http://.*'));
+    }
+
+    function slIsValidHexColor(hex) {
+      return hex is string &&
+             hex.matches('^#[0-9a-fA-F]{6}$');
+    }
+
+    function slIsValidDateKey(val) {
+      return val is string &&
+             val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function slIsValidTimeHHMM(val) {
+      return val is string &&
+             val.matches('^[0-2][0-9]:[0-5][0-9]$');
+    }
+
+    function pfHasValidParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+    // Strict household membership check gated ONLY by `memberUids`.
+    function slIsHouseholdMember(householdId) {
+      return isVerifiedUser() &&
+             slIsValidDocId(householdId) &&
+             exists(/databases/$(database)/documents/households/$(householdId)) &&
+             request.auth.uid in get(/databases/$(database)/documents/households/$(householdId)).data.memberUids;
+    }
+
+    function slIsMemberUidOfHousehold(householdId, uid) {
+      return slIsValidUid(uid) &&
+             exists(/databases/$(database)/documents/households/$(householdId)) &&
+             uid in get(/databases/$(database)/documents/households/$(householdId)).data.memberUids;
+    }
+
+    // =========================================================================
+    // PulseForge + Shared User Domain Validators (MANDATORY on create & update)
+    // =========================================================================
+
+    // Validates SyncLife's 7 optional `{ merge: true }` keys + common identity/DoS
+    // protections without blocking existing PulseForge profile fields.
+    // When merging into PulseForge's production `firestore.rules`, keep PulseForge's
+    // full `users/{userId}` validator and add these 7 optional SyncLife keys to its whitelist:
+    //   displayName, email, householdId, statusText, returnHint, theme, fcmTokens
+    function pfIsValidUserProfile(data, userId) {
+      return data is map &&
+             data.keys().size() <= 60 &&
+             (!('uid' in data) || (data.uid is string && data.uid == userId)) &&
+             (!('userId' in data) || (data.userId is string && data.userId == userId)) &&
+             (!('displayName' in data) || (data.displayName is string && data.displayName.size() <= 80)) &&
+             (
+               !('email' in data) ||
+               (
+                 data.email is string &&
+                 data.email.size() <= 120 &&
+                 (data.email == '' || slIsValidEmail(data.email))
+               )
+             ) &&
+             (
+               !('photoURL' in data) ||
+               data.photoURL == null ||
+               (
+                 data.photoURL is string &&
+                 data.photoURL.size() <= 512 &&
+                 (data.photoURL == '' || slIsValidUrl(data.photoURL))
+               )
+             ) &&
+             (
+               !('householdId' in data) ||
+               data.householdId == null ||
+               slIsValidDocId(data.householdId)
+             ) &&
+             (!('statusText' in data) || (data.statusText is string && data.statusText.size() <= 60)) &&
+             (!('returnHint' in data) || (data.returnHint is string && data.returnHint.size() <= 80)) &&
+             (
+               !('theme' in data) ||
+               (data.theme is string && data.theme.size() >= 1 && data.theme.size() <= 40)
+             ) &&
+             (
+               !('fcmTokens' in data) ||
+               (
+                 data.fcmTokens is list &&
+                 data.fcmTokens.size() <= 20 &&
+                 (
+                   data.fcmTokens.size() == 0 ||
+                   (
+                     data.fcmTokens[0] is string &&
+                     data.fcmTokens[0].size() >= 1 &&
+                     data.fcmTokens[0].size() <= 512 &&
+                     data.fcmTokens[data.fcmTokens.size() - 1] is string &&
+                     data.fcmTokens[data.fcmTokens.size() - 1].size() >= 1 &&
+                     data.fcmTokens[data.fcmTokens.size() - 1].size() <= 512
+                   )
+                 )
+               )
+             ) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    // INTEGRACJA.md Section 2.2 — exact 11 keys & bounds
+    function pfIsValidCustomQuickProduct(data, userId) {
+      return slHasExactKeys(data, [
+               'userId',
+               'name',
+               'category',
+               'portionLabel',
+               'baseGrams',
+               'calories',
+               'protein',
+               'carbs',
+               'fat',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.userId is string &&
+             data.userId == userId &&
+             slIsValidDocId(data.userId) &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 80 &&
+             data.category is string &&
+             data.category in ['protein', 'carbs', 'fat'] &&
+             data.portionLabel is string &&
+             data.portionLabel.size() >= 1 &&
+             data.portionLabel.size() <= 40 &&
+             data.baseGrams is int &&
+             data.baseGrams >= 1 &&
+             data.baseGrams <= 2000 &&
+             slIsNumber(data.calories) &&
+             data.calories >= 0 &&
+             data.calories <= 5000 &&
+             slIsNumber(data.protein) &&
+             data.protein >= 0 &&
+             data.protein <= 300 &&
+             slIsNumber(data.carbs) &&
+             data.carbs >= 0 &&
+             data.carbs <= 600 &&
+             slIsNumber(data.fat) &&
+             data.fat >= 0 &&
+             data.fat <= 300 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    function pfIsValidMealIngredient(item) {
+      return slHasExactKeys(item, [
+               'id',
+               'name',
+               'grams',
+               'calories',
+               'protein',
+               'carbs',
+               'fat'
+             ]) &&
+             item.id is string &&
+             item.id.size() >= 1 &&
+             item.id.size() <= 80 &&
+             item.name is string &&
+             item.name.size() >= 1 &&
+             item.name.size() <= 100 &&
+             item.grams is int &&
+             item.grams >= 0 &&
+             item.grams <= 5000 &&
+             item.calories is int &&
+             item.calories >= 0 &&
+             item.calories <= 10000 &&
+             slIsNumber(item.protein) &&
+             item.protein >= 0 &&
+             item.protein <= 600 &&
+             slIsNumber(item.carbs) &&
+             item.carbs >= 0 &&
+             item.carbs <= 1200 &&
+             slIsNumber(item.fat) &&
+             item.fat >= 0 &&
+             item.fat <= 500;
+    }
+
+    function pfIsValidMealCommon(data, userId) {
+      return data.userId is string &&
+             data.userId == userId &&
+             slIsValidDocId(data.userId) &&
+             data.mealType is string &&
+             data.mealType in ['sniadanie', 'obiad', 'kolacja', 'przekaska'] &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.rawInput is string &&
+             data.rawInput.size() <= 1000 &&
+             data.source is string &&
+             data.source in ['text', 'photo', 'manual'] &&
+             data.ingredients is list &&
+             data.ingredients.size() <= 30 &&
+             (
+               data.ingredients.size() == 0 ||
+               (
+                 pfIsValidMealIngredient(data.ingredients[0]) &&
+                 pfIsValidMealIngredient(data.ingredients[data.ingredients.size() - 1])
+               )
+             ) &&
+             slIsNumber(data.totalCalories) &&
+             data.totalCalories >= 0 &&
+             data.totalCalories <= 10000 &&
+             slIsNumber(data.totalProtein) &&
+             data.totalProtein >= 0 &&
+             data.totalProtein <= 600 &&
+             slIsNumber(data.totalCarbs) &&
+             data.totalCarbs >= 0 &&
+             data.totalCarbs <= 1200 &&
+             slIsNumber(data.totalFat) &&
+             data.totalFat >= 0 &&
+             data.totalFat <= 500 &&
+             data.aiNotes is string &&
+             data.aiNotes.size() <= 600 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp;
+    }
+
+    // INTEGRACJA.md Section 2.3 — exact 14 keys
+    function pfIsValidMeal(data, userId) {
+      return slHasExactKeys(data, [
+               'userId',
+               'dateKey',
+               'mealType',
+               'title',
+               'rawInput',
+               'source',
+               'ingredients',
+               'totalCalories',
+               'totalProtein',
+               'totalCarbs',
+               'totalFat',
+               'aiNotes',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             slIsValidDateKey(data.dateKey) &&
+             pfIsValidMealCommon(data, userId);
+    }
+
+    // INTEGRACJA.md Section 2.4 — exact 14 keys
+    function pfIsValidFavoriteMeal(data, userId) {
+      return slHasExactKeys(data, [
+               'userId',
+               'sourceMealKey',
+               'mealType',
+               'title',
+               'rawInput',
+               'source',
+               'ingredients',
+               'totalCalories',
+               'totalProtein',
+               'totalCarbs',
+               'totalFat',
+               'aiNotes',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.sourceMealKey is string &&
+             data.sourceMealKey.size() >= 1 &&
+             data.sourceMealKey.size() <= 140 &&
+             pfIsValidMealCommon(data, userId);
+    }
+
+    // =========================================================================
+    // SyncLife Core Domain Validators (MANDATORY on create & update)
+    // =========================================================================
+
+    function isValidPantryItemCore(data) {
+      return slHasExactKeys(data, [
+               'householdId',
+               'ownerId',
+               'name',
+               'quantity',
+               'unit',
+               'zone',
+               'stockLevel',
+               'expiryDate',
+               'updatedAt'
+             ]) &&
+             slIsValidDocId(data.householdId) &&
+             data.ownerId is string &&
+             (data.ownerId == 'shared' || slIsValidUid(data.ownerId)) &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 80 &&
+             slIsNumber(data.quantity) &&
+             data.quantity >= 0 &&
+             data.quantity <= 100000 &&
+             data.unit is string &&
+             data.unit in ['szt', 'szt.', 'g', 'kg', 'ml', 'l', 'opak.'] &&
+             data.zone is string &&
+             data.zone in ['lodowka', 'zamrazarka', 'spizarnia', 'inne'] &&
+             data.stockLevel is string &&
+             data.stockLevel in ['duzo', 'malo', 'konczy_sie', 'brak', 'high', 'medium', 'low'] &&
+             (data.expiryDate == null || slIsValidDateKey(data.expiryDate)) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidPantryItem(data, householdId) {
+      return isValidPantryItemCore(data) &&
+             data.householdId == householdId;
+    }
+
+    function isValidHouseholdInvite(data, inviteCode) {
+      return slHasExactKeys(data, [
+               'householdId',
+               'inviteCode',
+               'createdBy',
+               'createdAt'
+             ]) &&
+             slIsValidInviteCode(inviteCode) &&
+             data.inviteCode == inviteCode &&
+             slIsValidDocId(data.householdId) &&
+             slIsValidUid(data.createdBy) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidHouseholdMember(member, expectedUid) {
+      return member is map &&
+             member.keys().hasAll([
+               'uid',
+               'firstName',
+               'displayName',
+               'email',
+               'photoURL',
+               'initials',
+               'status',
+               'statusUpdatedAt',
+               'accentHex'
+             ]) &&
+             member.keys().hasOnly([
+               'uid',
+               'firstName',
+               'displayName',
+               'email',
+               'photoURL',
+               'initials',
+               'status',
+               'statusUpdatedAt',
+               'accentHex',
+               'nickname',
+               'returnHint'
+             ]) &&
+             member.uid is string &&
+             member.uid == expectedUid &&
+             member.firstName is string &&
+             member.firstName.size() >= 1 &&
+             member.firstName.size() <= 40 &&
+             member.displayName is string &&
+             member.displayName.size() >= 1 &&
+             member.displayName.size() <= 80 &&
+             member.email is string &&
+             member.email.size() <= 120 &&
+             (member.email == '' || slIsValidEmail(member.email)) &&
+             (
+               member.photoURL == null ||
+               (
+                 member.photoURL is string &&
+                 member.photoURL.size() <= 512 &&
+                 (member.photoURL == '' || slIsValidUrl(member.photoURL))
+               )
+             ) &&
+             member.initials is string &&
+             member.initials.size() >= 1 &&
+             member.initials.size() <= 4 &&
+             member.status is string &&
+             member.status in [
+               'W domu',
+               'Na uczelni',
+               'W pracy',
+               'W sklepie',
+               'Na siłowni',
+               'Dom rodzinny',
+               'W trasie',
+               'Uczę się (nie przeszkadzać)',
+               'W drodze'
+             ] &&
+             member.statusUpdatedAt is string &&
+             member.statusUpdatedAt.size() >= 1 &&
+             member.statusUpdatedAt.size() <= 40 &&
+             slIsValidHexColor(member.accentHex) &&
+             (
+               !('nickname' in member) ||
+               member.nickname == null ||
+               (member.nickname is string && member.nickname.size() <= 40)
+             ) &&
+             (
+               !('returnHint' in member) ||
+               member.returnHint == null ||
+               (member.returnHint is string && member.returnHint.size() <= 80)
+             );
+    }
+
+    function slIsValidMemberUidsAndMembers(memberUids, members, allowEmpty) {
+      return memberUids is list &&
+             members is map &&
+             memberUids.size() <= 2 &&
+             (allowEmpty ? memberUids.size() >= 0 : memberUids.size() >= 1) &&
+             members.size() == memberUids.size() &&
+             (
+               (
+                 memberUids.size() == 0 &&
+                 members.size() == 0
+               ) ||
+               (
+                 memberUids.size() == 1 &&
+                 slIsValidUid(memberUids[0]) &&
+                 members.keys().hasAll(memberUids) &&
+                 members.keys().hasOnly(memberUids) &&
+                 isValidHouseholdMember(members[memberUids[0]], memberUids[0])
+               ) ||
+               (
+                 memberUids.size() == 2 &&
+                 slIsValidUid(memberUids[0]) &&
+                 slIsValidUid(memberUids[1]) &&
+                 memberUids[0] != memberUids[1] &&
+                 members.keys().hasAll(memberUids) &&
+                 members.keys().hasOnly(memberUids) &&
+                 isValidHouseholdMember(members[memberUids[0]], memberUids[0]) &&
+                 isValidHouseholdMember(members[memberUids[1]], memberUids[1])
+               )
+             );
+    }
+
+    function isValidUtilityRates(rates) {
+      return rates is map &&
+             slHasExactKeys(rates, [
+               'electricityPln',
+               'coldWaterPln',
+               'hotWaterPln',
+               'heatingPln'
+             ]) &&
+             slIsNumber(rates.electricityPln) &&
+             rates.electricityPln >= 0 &&
+             rates.electricityPln <= 1000 &&
+             slIsNumber(rates.coldWaterPln) &&
+             rates.coldWaterPln >= 0 &&
+             rates.coldWaterPln <= 1000 &&
+             slIsNumber(rates.hotWaterPln) &&
+             rates.hotWaterPln >= 0 &&
+             rates.hotWaterPln <= 1000 &&
+             slIsNumber(rates.heatingPln) &&
+             rates.heatingPln >= 0 &&
+             rates.heatingPln <= 1000;
+    }
+
+    function isValidAwayChecklistItem(item) {
+      return item is map &&
+             slHasExactKeys(item, ['id', 'label', 'checked']) &&
+             slIsValidDocId(item.id) &&
+             item.label is string &&
+             item.label.size() >= 1 &&
+             item.label.size() <= 160 &&
+             item.checked is bool;
+    }
+
+    function isValidMoveInChecklistItem(item) {
+      return item is map &&
+             slHasExactKeys(item, ['id', 'label', 'done']) &&
+             slIsValidDocId(item.id) &&
+             item.label is string &&
+             item.label.size() >= 1 &&
+             item.label.size() <= 160 &&
+             item.done is bool;
+    }
+
+    function isValidPackingItem(item) {
+      return item is map &&
+             slHasExactKeys(item, ['id', 'label', 'ownerUid', 'checked']) &&
+             slIsValidDocId(item.id) &&
+             item.label is string &&
+             item.label.size() >= 1 &&
+             item.label.size() <= 120 &&
+             item.ownerUid is string &&
+             (item.ownerUid == 'shared' || slIsValidUid(item.ownerUid)) &&
+             item.checked is bool;
+    }
+
+    function isValidJarBringItem(item) {
+      return item is map &&
+             item.keys().hasAll(['id', 'name', 'zone', 'checked']) &&
+             item.keys().hasOnly(['id', 'name', 'zone', 'checked', 'syncedToPantry']) &&
+             slIsValidDocId(item.id) &&
+             item.name is string &&
+             item.name.size() >= 1 &&
+             item.name.size() <= 100 &&
+             item.zone is string &&
+             item.zone in ['lodowka', 'zamrazarka'] &&
+             item.checked is bool &&
+             (!('syncedToPantry' in item) || item.syncedToPantry is bool);
+    }
+
+    function isValidFamilyTrip(trip) {
+      return trip is map &&
+             slHasExactKeys(trip, ['title', 'packingItems', 'jarItems']) &&
+             trip.title is string &&
+             trip.title.size() >= 1 &&
+             trip.title.size() <= 100 &&
+             trip.packingItems is list &&
+             trip.packingItems.size() <= 60 &&
+             (
+               trip.packingItems.size() == 0 ||
+               (
+                 isValidPackingItem(trip.packingItems[0]) &&
+                 isValidPackingItem(trip.packingItems[trip.packingItems.size() - 1])
+               )
+             ) &&
+             trip.jarItems is list &&
+             trip.jarItems.size() <= 60 &&
+             (
+               trip.jarItems.size() == 0 ||
+               (
+                 isValidJarBringItem(trip.jarItems[0]) &&
+                 isValidJarBringItem(trip.jarItems[trip.jarItems.size() - 1])
+               )
+             );
+    }
+
+    function isValidEmergencyContactCard(c) {
+      return c is map &&
+             slHasExactKeys(c, ['id', 'role', 'name', 'phone', 'note']) &&
+             slIsValidDocId(c.id) &&
+             c.role is string &&
+             c.role.size() >= 1 &&
+             c.role.size() <= 80 &&
+             c.name is string &&
+             c.name.size() <= 120 &&
+             c.phone is string &&
+             c.phone.size() <= 40 &&
+             c.note is string &&
+             c.note.size() <= 240;
+    }
+
+    function isValidEmergencyInfo(info) {
+      return info is map &&
+             slHasExactKeys(info, [
+               'contacts',
+               'waterValveLocation',
+               'fuseBoxLocation',
+               'insurancePolicyNumber'
+             ]) &&
+             info.contacts is list &&
+             info.contacts.size() <= 15 &&
+             (
+               info.contacts.size() == 0 ||
+               (
+                 isValidEmergencyContactCard(info.contacts[0]) &&
+                 isValidEmergencyContactCard(info.contacts[info.contacts.size() - 1])
+               )
+             ) &&
+             info.waterValveLocation is string &&
+             info.waterValveLocation.size() <= 240 &&
+             info.fuseBoxLocation is string &&
+             info.fuseBoxLocation.size() <= 240 &&
+             info.insurancePolicyNumber is string &&
+             info.insurancePolicyNumber.size() <= 160;
+    }
+
+    function isValidShiftTemplate(tpl) {
+      return tpl is map &&
+             slHasExactKeys(tpl, ['id', 'ownerUid', 'label', 'startTime', 'endTime']) &&
+             slIsValidDocId(tpl.id) &&
+             slIsValidUid(tpl.ownerUid) &&
+             tpl.label is string &&
+             tpl.label.size() >= 1 &&
+             tpl.label.size() <= 60 &&
+             slIsValidTimeHHMM(tpl.startTime) &&
+             slIsValidTimeHHMM(tpl.endTime);
+    }
+
+    function isValidSupplementItem(item) {
+      return item is map &&
+             slHasExactKeys(item, ['id', 'name', 'lowStock']) &&
+             slIsValidDocId(item.id) &&
+             item.name is string &&
+             item.name.size() >= 1 &&
+             item.name.size() <= 80 &&
+             item.lowStock is bool;
+    }
+
+    function isValidWeeklyBriefing(b) {
+      return b is map &&
+             slHasExactKeys(b, [
+               'updatedAtLabel',
+               'generatedByName',
+               'bestDayForShoppingAndChores',
+               'moneyAndWishlist',
+               'fridgeAndDinners',
+               'catAndDeadlines'
+             ]) &&
+             b.updatedAtLabel is string &&
+             b.updatedAtLabel.size() >= 1 &&
+             b.updatedAtLabel.size() <= 60 &&
+             b.generatedByName is string &&
+             b.generatedByName.size() >= 1 &&
+             b.generatedByName.size() <= 40 &&
+             b.bestDayForShoppingAndChores is string &&
+             b.bestDayForShoppingAndChores.size() >= 1 &&
+             b.bestDayForShoppingAndChores.size() <= 600 &&
+             b.moneyAndWishlist is string &&
+             b.moneyAndWishlist.size() >= 1 &&
+             b.moneyAndWishlist.size() <= 600 &&
+             b.fridgeAndDinners is string &&
+             b.fridgeAndDinners.size() >= 1 &&
+             b.fridgeAndDinners.size() <= 600 &&
+             b.catAndDeadlines is string &&
+             b.catAndDeadlines.size() >= 1 &&
+             b.catAndDeadlines.size() <= 600;
+    }
+
+    function isValidHousehold(data, allowEmptyOnLeave) {
+      return data is map &&
+             data.keys().hasAll([
+               'name',
+               'inviteCode',
+               'memberUids',
+               'memberIds',
+               'members',
+               'petName',
+               'weeklyBudgetLimit',
+               'awayModeActive',
+               'createdBy',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'name',
+               'inviteCode',
+               'memberUids',
+               'memberIds',
+               'members',
+               'petName',
+               'weeklyBudgetLimit',
+               'awayModeActive',
+               'createdBy',
+               'createdAt',
+               'updatedAt',
+               'pinnedNote',
+               'pinnedNoteBy',
+               'pinnedNoteAt',
+               'favoriteStores',
+               'utilityRates',
+               'awayChecklist',
+               'familyTrip',
+               'emergencyInfo',
+               'moveInChecklist',
+               'shiftTemplates',
+               'gymWeeklyTargets',
+               'supplements',
+               'weeklyBriefing'
+             ]) &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 80 &&
+             slIsValidInviteCode(data.inviteCode) &&
+             data.memberUids is list &&
+             data.memberIds is list &&
+             data.memberIds == data.memberUids &&
+             slIsValidMemberUidsAndMembers(data.memberUids, data.members, allowEmptyOnLeave) &&
+             data.petName is string &&
+             data.petName.size() >= 1 &&
+             data.petName.size() <= 50 &&
+             slIsNumber(data.weeklyBudgetLimit) &&
+             data.weeklyBudgetLimit >= 0 &&
+             data.weeklyBudgetLimit <= 1000000 &&
+             data.awayModeActive is bool &&
+             slIsValidUid(data.createdBy) &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             (
+               !('pinnedNote' in data) ||
+               (data.pinnedNote is string && data.pinnedNote.size() <= 200)
+             ) &&
+             (
+               !('pinnedNoteBy' in data) ||
+               (data.pinnedNoteBy is string && data.pinnedNoteBy.size() <= 40)
+             ) &&
+             (
+               !('pinnedNoteAt' in data) ||
+               (data.pinnedNoteAt is string && data.pinnedNoteAt.size() <= 40)
+             ) &&
+             (
+               !('favoriteStores' in data) ||
+               (
+                 data.favoriteStores is list &&
+                 data.favoriteStores.size() <= 30 &&
+                 (
+                   data.favoriteStores.size() == 0 ||
+                   (
+                     data.favoriteStores[0] is string &&
+                     data.favoriteStores[0].size() >= 1 &&
+                     data.favoriteStores[0].size() <= 50 &&
+                     data.favoriteStores[data.favoriteStores.size() - 1] is string &&
+                     data.favoriteStores[data.favoriteStores.size() - 1].size() >= 1 &&
+                     data.favoriteStores[data.favoriteStores.size() - 1].size() <= 50
+                   )
+                 )
+               )
+             ) &&
+             (
+               !('utilityRates' in data) ||
+               isValidUtilityRates(data.utilityRates)
+             ) &&
+             (
+               !('awayChecklist' in data) ||
+               (
+                 data.awayChecklist is list &&
+                 data.awayChecklist.size() <= 40 &&
+                 (
+                   data.awayChecklist.size() == 0 ||
+                   (
+                     isValidAwayChecklistItem(data.awayChecklist[0]) &&
+                     isValidAwayChecklistItem(data.awayChecklist[data.awayChecklist.size() - 1])
+                   )
+                 )
+               )
+             ) &&
+             (
+               !('familyTrip' in data) ||
+               isValidFamilyTrip(data.familyTrip)
+             ) &&
+             (
+               !('emergencyInfo' in data) ||
+               isValidEmergencyInfo(data.emergencyInfo)
+             ) &&
+             (
+               !('moveInChecklist' in data) ||
+               (
+                 data.moveInChecklist is list &&
+                 data.moveInChecklist.size() <= 40 &&
+                 (
+                   data.moveInChecklist.size() == 0 ||
+                   (
+                     isValidMoveInChecklistItem(data.moveInChecklist[0]) &&
+                     isValidMoveInChecklistItem(data.moveInChecklist[data.moveInChecklist.size() - 1])
+                   )
+                 )
+               )
+             ) &&
+             (
+               !('shiftTemplates' in data) ||
+               (
+                 data.shiftTemplates is list &&
+                 data.shiftTemplates.size() <= 30 &&
+                 (
+                   data.shiftTemplates.size() == 0 ||
+                   (
+                     isValidShiftTemplate(data.shiftTemplates[0]) &&
+                     isValidShiftTemplate(data.shiftTemplates[data.shiftTemplates.size() - 1])
+                   )
+                 )
+               )
+             ) &&
+             (
+               !('gymWeeklyTargets' in data) ||
+               (
+                 data.gymWeeklyTargets is map &&
+                 data.gymWeeklyTargets.size() <= 2 &&
+                 (
+                   data.gymWeeklyTargets.size() == 0 ||
+                   (
+                     slIsValidUid(data.gymWeeklyTargets.keys()[0]) &&
+                     slIsValidUid(data.gymWeeklyTargets.keys()[data.gymWeeklyTargets.size() - 1]) &&
+                     data.gymWeeklyTargets.values()[0] is int &&
+                     data.gymWeeklyTargets.values()[0] >= 1 &&
+                     data.gymWeeklyTargets.values()[0] <= 14 &&
+                     data.gymWeeklyTargets.values()[data.gymWeeklyTargets.size() - 1] is int &&
+                     data.gymWeeklyTargets.values()[data.gymWeeklyTargets.size() - 1] >= 1 &&
+                     data.gymWeeklyTargets.values()[data.gymWeeklyTargets.size() - 1] <= 14
+                   )
+                 )
+               )
+             ) &&
+             (
+               !('supplements' in data) ||
+               (
+                 data.supplements is list &&
+                 data.supplements.size() <= 20 &&
+                 (
+                   data.supplements.size() == 0 ||
+                   (
+                     isValidSupplementItem(data.supplements[0]) &&
+                     isValidSupplementItem(data.supplements[data.supplements.size() - 1])
+                   )
+                 )
+               )
+             ) &&
+             (
+               !('weeklyBriefing' in data) ||
+               data.weeklyBriefing == null ||
+               isValidWeeklyBriefing(data.weeklyBriefing)
+             );
+    }
+
+    function slIsExistingMemberHouseholdUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      let isSettingsOrSelfProfileUpdate =
+        affected.hasOnly([
+          'name',
+          'petName',
+          'weeklyBudgetLimit',
+          'awayModeActive',
+          'members',
+          'pinnedNote',
+          'pinnedNoteBy',
+          'pinnedNoteAt',
+          'favoriteStores',
+          'utilityRates',
+          'awayChecklist',
+          'familyTrip',
+          'emergencyInfo',
+          'moveInChecklist',
+          'shiftTemplates',
+          'gymWeeklyTargets',
+          'supplements',
+          'weeklyBriefing',
+          'updatedAt'
+        ]) &&
+        request.resource.data.memberUids == resource.data.memberUids &&
+        request.resource.data.memberIds == resource.data.memberIds &&
+        isValidHousehold(request.resource.data, false) &&
+        (
+          !('members' in affected) ||
+          (
+            request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid]) &&
+            request.auth.uid in request.resource.data.members
+          )
+        );
+
+      let isSelfLeaveUpdate =
+        affected.hasOnly(['memberUids', 'memberIds', 'members', 'updatedAt']) &&
+        isValidHousehold(request.resource.data, true) &&
+        request.resource.data.memberUids.size() == resource.data.memberUids.size() - 1 &&
+        !(request.auth.uid in request.resource.data.memberUids) &&
+        resource.data.memberUids.hasAll(request.resource.data.memberUids) &&
+        request.resource.data.members.diff(resource.data.members).removedKeys().hasOnly([request.auth.uid]) &&
+        request.resource.data.members.diff(resource.data.members).addedKeys().size() == 0 &&
+        request.resource.data.members.diff(resource.data.members).changedKeys().size() == 0 &&
+        !(request.auth.uid in request.resource.data.members);
+
+      return request.auth.uid in resource.data.memberUids &&
+             slAreImmutableFieldsUnchanged(['createdBy', 'createdAt', 'inviteCode']) &&
+             request.resource.data.updatedAt == request.time &&
+             (isSettingsOrSelfProfileUpdate || isSelfLeaveUpdate);
+    }
+
+    function slIsInviteJoinHouseholdUpdate(householdId) {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return !(request.auth.uid in resource.data.memberUids) &&
+             // Only active 1-member households can accept a 2nd partner (blocks joining abandoned 0-member docs)
+             resource.data.memberUids.size() == 1 &&
+             affected.hasOnly(['memberUids', 'memberIds', 'members', 'updatedAt']) &&
+             isValidHousehold(request.resource.data, false) &&
+             request.resource.data.memberUids.size() == 2 &&
+             request.auth.uid in request.resource.data.memberUids &&
+             request.resource.data.memberUids.hasAll(resource.data.memberUids) &&
+             request.resource.data.members.diff(resource.data.members).affectedKeys().hasOnly([request.auth.uid]) &&
+             request.resource.data.members.diff(resource.data.members).addedKeys().hasOnly([request.auth.uid]) &&
+             request.resource.data.members.diff(resource.data.members).removedKeys().size() == 0 &&
+             request.resource.data.members.diff(resource.data.members).changedKeys().size() == 0 &&
+             request.resource.data.updatedAt == request.time &&
+             exists(/databases/$(database)/documents/householdInvites/$(resource.data.inviteCode)) &&
+             get(/databases/$(database)/documents/householdInvites/$(resource.data.inviteCode)).data.householdId == householdId;
+    }
+
+    function isValidShoppingItem(data, householdId) {
+      return data is map &&
+             data.keys().hasAll([
+               'householdId',
+               'name',
+               'quantity',
+               'category',
+               'checked',
+               'addedBy',
+               'addedByUid',
+               'checkedByUid',
+               'checkedByName',
+               'storeHint',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'householdId',
+               'name',
+               'quantity',
+               'category',
+               'checked',
+               'addedBy',
+               'addedByUid',
+               'checkedByUid',
+               'checkedByName',
+               'storeHint',
+               'createdAt',
+               'updatedAt',
+               'quantityValue',
+               'unit',
+               'priority',
+               'isFood',
+               'assignedToUid',
+               'assignedToName',
+               'addedByInitials',
+               'promoPrice'
+             ]) &&
+             data.householdId is string &&
+             data.householdId == householdId &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 120 &&
+             data.quantity is string &&
+             data.quantity.size() >= 1 &&
+             data.quantity.size() <= 60 &&
+             data.category is string &&
+             data.category in [
+               'Warzywa i owoce',
+               'Nabiał i jajka',
+               'Mięso i ryby',
+               'Pieczywo i suche',
+               'Dla kota',
+               'Chemia i dom',
+               'Inne'
+             ] &&
+             data.checked is bool &&
+             data.addedBy is string &&
+             data.addedBy.size() >= 1 &&
+             data.addedBy.size() <= 40 &&
+             slIsValidUid(data.addedByUid) &&
+             (
+               (
+                 data.checked == false &&
+                 data.checkedByUid == null &&
+                 data.checkedByName == null
+               ) ||
+               (
+                 data.checked == true &&
+                 (data.checkedByUid == null || slIsValidUid(data.checkedByUid)) &&
+                 (
+                   data.checkedByName == null ||
+                   (
+                     data.checkedByName is string &&
+                     data.checkedByName.size() >= 1 &&
+                     data.checkedByName.size() <= 40
+                   )
+                 )
+               )
+             ) &&
+             data.storeHint is string &&
+             data.storeHint.size() <= 40 &&
+             data.createdAt is timestamp &&
+             data.updatedAt is timestamp &&
+             (
+               !('quantityValue' in data) ||
+               (
+                 slIsNumber(data.quantityValue) &&
+                 data.quantityValue >= 0 &&
+                 data.quantityValue <= 100000
+               )
+             ) &&
+             (
+               !('unit' in data) ||
+               (
+                 data.unit is string &&
+                 data.unit in ['szt', 'szt.', 'g', 'kg', 'ml', 'l', 'opak.']
+               )
+             ) &&
+             (
+               !('priority' in data) ||
+               (
+                 data.priority is string &&
+                 data.priority in ['Pilne na dziś', 'Przy okazji']
+               )
+             ) &&
+             (
+               !('isFood' in data) ||
+               data.isFood is bool
+             ) &&
+             (
+               !('assignedToUid' in data) ||
+               data.assignedToUid == null ||
+               slIsValidUid(data.assignedToUid)
+             ) &&
+             (
+               !('assignedToName' in data) ||
+               data.assignedToName == null ||
+               (
+                 data.assignedToName is string &&
+                 data.assignedToName.size() >= 1 &&
+                 data.assignedToName.size() <= 40
+               )
+             ) &&
+             (
+               !('addedByInitials' in data) ||
+               (
+                 data.addedByInitials is string &&
+                 data.addedByInitials.size() >= 1 &&
+                 data.addedByInitials.size() <= 4
+               )
+             ) &&
+             (
+               !('promoPrice' in data) ||
+               data.promoPrice == null ||
+               (
+                 slIsNumber(data.promoPrice) &&
+                 data.promoPrice >= 0 &&
+                 data.promoPrice <= 100000
+               )
+             );
+    }
+
+    function isValidNotification(data, householdId) {
+      return data is map &&
+             data.keys().hasAll([
+               'householdId',
+               'type',
+               'title',
+               'body',
+               'missingItems',
+               'read',
+               'senderUid',
+               'senderName',
+               'recipientUid',
+               'recipientName',
+               'boughtCount',
+               'syncedToPulseForgeCount',
+               'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'householdId',
+               'type',
+               'title',
+               'body',
+               'missingItems',
+               'read',
+               'senderUid',
+               'senderName',
+               'recipientUid',
+               'recipientName',
+               'boughtCount',
+               'syncedToPulseForgeCount',
+               'createdAt',
+               'missingItemIds'
+             ]) &&
+             data.householdId is string &&
+             data.householdId == householdId &&
+             data.type is string &&
+             data.type in ['shopping_report', 'signal', 'pet', 'finance', 'away_mode', 'expense_added'] &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.body is string &&
+             data.body.size() <= 600 &&
+             data.missingItems is list &&
+             data.missingItems.size() <= 100 &&
+             (
+               data.missingItems.size() == 0 ||
+               (
+                 data.missingItems[0] is string &&
+                 data.missingItems[0].size() <= 200 &&
+                 data.missingItems[data.missingItems.size() - 1] is string &&
+                 data.missingItems[data.missingItems.size() - 1].size() <= 200
+               )
+             ) &&
+             (
+               !('missingItemIds' in data) ||
+               (
+                 data.missingItemIds is list &&
+                 data.missingItemIds.size() <= 100 &&
+                 (
+                   data.missingItemIds.size() == 0 ||
+                   (
+                     data.missingItemIds[0] is string &&
+                     data.missingItemIds[0].size() <= 128 &&
+                     data.missingItemIds[data.missingItemIds.size() - 1] is string &&
+                     data.missingItemIds[data.missingItemIds.size() - 1].size() <= 128
+                   )
+                 )
+               )
+             ) &&
+             data.read is bool &&
+             slIsValidUid(data.senderUid) &&
+             data.senderName is string &&
+             data.senderName.size() >= 1 &&
+             data.senderName.size() <= 40 &&
+             (data.recipientUid == null || slIsValidUid(data.recipientUid)) &&
+             data.recipientName is string &&
+             data.recipientName.size() <= 40 &&
+             data.boughtCount is int &&
+             data.boughtCount >= 0 &&
+             data.boughtCount <= 500 &&
+             data.syncedToPulseForgeCount is int &&
+             data.syncedToPulseForgeCount >= 0 &&
+             data.syncedToPulseForgeCount <= 500 &&
+             data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // SyncLife Future Household Module Validators (src/types/schema.ts)
+    // =========================================================================
+
+    function isValidExpense(data, householdId) {
+      return data is map &&
+             data.keys().hasAll([
+               'householdId',
+               'title',
+               'amount',
+               'category',
+               'paidByUid',
+               'split',
+               'date',
+               'isRecurringBill',
+               'isPaid',
+               'dueDay',
+               'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'householdId',
+               'title',
+               'amount',
+               'category',
+               'paidByUid',
+               'split',
+               'date',
+               'isRecurringBill',
+               'isPaid',
+               'dueDay',
+               'createdAt',
+               'splitRatio',
+               'customPartnerSharePln',
+               'settled',
+               'isSettlement',
+               'paidMonth'
+             ]) &&
+             data.householdId == householdId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             slIsNumber(data.amount) &&
+             data.amount >= 0 &&
+             data.amount <= 1000000 &&
+             data.category is string &&
+             data.category in [
+               'Zakupy',
+               'Jedzenie na mieście',
+               'Chemia',
+               'Dla Kota',
+               'Rozrywka',
+               'Rachunki',
+               'Kot',
+               'Dom',
+               'Wyjścia',
+               'Transport',
+               'Rozliczenie',
+               'Inne'
+             ] &&
+             slIsValidUid(data.paidByUid) &&
+             data.split is string &&
+             data.split in ['po_polowie', 'tylko_ja', 'tylko_partner', 'wlasny'] &&
+             slIsValidDateKey(data.date) &&
+             data.isRecurringBill is bool &&
+             data.isPaid is bool &&
+             (data.dueDay == null || (data.dueDay is int && data.dueDay >= 1 && data.dueDay <= 31)) &&
+             data.createdAt is timestamp &&
+             (
+               !('splitRatio' in data) ||
+               data.splitRatio == null ||
+               (
+                 slIsNumber(data.splitRatio) &&
+                 data.splitRatio >= 0 &&
+                 data.splitRatio <= 1
+               )
+             ) &&
+             (
+               !('customPartnerSharePln' in data) ||
+               data.customPartnerSharePln == null ||
+               (
+                 slIsNumber(data.customPartnerSharePln) &&
+                 data.customPartnerSharePln >= 0 &&
+                 data.customPartnerSharePln <= 1000000
+               )
+             ) &&
+             (
+               !('settled' in data) ||
+               data.settled is bool
+             ) &&
+             (
+               !('isSettlement' in data) ||
+               data.isSettlement is bool
+             ) &&
+             (
+               !('paidMonth' in data) ||
+               data.paidMonth == null ||
+               (
+                 data.paidMonth is string &&
+                 data.paidMonth.size() == 7 &&
+                 data.paidMonth.matches('^\\d{4}-(0[1-9]|1[0-2])$')
+               )
+             );
+    }
+
+    function isValidSavingsGoal(data, householdId) {
+      return data is map &&
+             data.keys().hasAll([
+               'householdId',
+               'title',
+               'targetAmount',
+               'currentAmount',
+               'deadline',
+               'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'householdId',
+               'title',
+               'targetAmount',
+               'currentAmount',
+               'deadline',
+               'createdAt',
+               'syncWithWishlistUrgent'
+             ]) &&
+             data.householdId == householdId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             slIsNumber(data.targetAmount) &&
+             data.targetAmount > 0 &&
+             data.targetAmount <= 10000000 &&
+             slIsNumber(data.currentAmount) &&
+             data.currentAmount >= 0 &&
+             data.currentAmount <= 10000000 &&
+             (data.deadline == null || slIsValidDateKey(data.deadline)) &&
+             data.createdAt is timestamp &&
+             (
+               !('syncWithWishlistUrgent' in data) ||
+               data.syncWithWishlistUrgent is bool
+             );
+    }
+
+    function isValidChoreCompletionEntry(entry) {
+      return slHasExactKeys(entry, [
+               'byUid',
+               'byName',
+               'points',
+               'dateKey'
+             ]) &&
+             slIsValidUid(entry.byUid) &&
+             entry.byName is string &&
+             entry.byName.size() >= 1 &&
+             entry.byName.size() <= 40 &&
+             entry.points is int &&
+             entry.points >= 1 &&
+             entry.points <= 100 &&
+             slIsValidDateKey(entry.dateKey);
+    }
+
+    function isValidChore(data, householdId) {
+      return data is map &&
+             data.keys().hasAll([
+               'householdId',
+               'title',
+               'room',
+               'frequency',
+               'assignedToUid',
+               'lastDoneAt',
+               'lastDoneByUid',
+               'nextDueDate'
+             ]) &&
+             data.keys().hasOnly([
+               'householdId',
+               'title',
+               'room',
+               'frequency',
+               'assignedToUid',
+               'lastDoneAt',
+               'lastDoneByUid',
+               'nextDueDate',
+               'frequencyDays',
+               'effortPoints',
+               'rotationMode',
+               'lastCompletedByName',
+               'completionHistory'
+             ]) &&
+             data.householdId == householdId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             (
+               data.room == null ||
+               (data.room is string && data.room in ['Salon', 'Kuchnia', 'Sypialnia', 'Łazienka', 'Przedpokój', 'Balkon', 'Inne'])
+             ) &&
+             data.frequency is string &&
+             data.frequency in ['codziennie', 'co_2_dni', 'co_5_dni', 'co_tydzien', 'co_2_tygodnie', 'co_miesiac', 'niestandardowe'] &&
+             (data.assignedToUid == null || slIsValidUid(data.assignedToUid)) &&
+             (data.lastDoneAt == null || data.lastDoneAt is timestamp) &&
+             (data.lastDoneByUid == null || slIsValidUid(data.lastDoneByUid)) &&
+             slIsValidDateKey(data.nextDueDate) &&
+             (
+               !('frequencyDays' in data) ||
+               (data.frequencyDays is int && data.frequencyDays >= 1 && data.frequencyDays <= 365)
+             ) &&
+             (
+               !('effortPoints' in data) ||
+               (data.effortPoints is int && data.effortPoints in [5, 10, 20, 30])
+             ) &&
+             (
+               !('rotationMode' in data) ||
+               (data.rotationMode is string && data.rotationMode in ['Na zmianę', 'Ty', 'Partner', 'Ktokolwiek'])
+             ) &&
+             (
+               !('lastCompletedByName' in data) ||
+               data.lastCompletedByName == null ||
+               (data.lastCompletedByName is string && data.lastCompletedByName.size() <= 40)
+             ) &&
+             (
+               !('completionHistory' in data) ||
+               (
+                 data.completionHistory is list &&
+                 data.completionHistory.size() <= 30 &&
+                 (
+                   data.completionHistory.size() == 0 ||
+                   (
+                     isValidChoreCompletionEntry(data.completionHistory[0]) &&
+                     isValidChoreCompletionEntry(data.completionHistory[data.completionHistory.size() - 1])
+                   )
+                 )
+               )
+             );
+    }
+
+    function isValidWishlistLink(link) {
+      return link is map &&
+             link.keys().hasAll(['label', 'url']) &&
+             link.keys().hasOnly(['label', 'url', 'pricePln']) &&
+             link.label is string &&
+             link.label.size() >= 1 &&
+             link.label.size() <= 80 &&
+             slIsValidUrl(link.url) &&
+             link.url.size() <= 512 &&
+             (
+               !('pricePln' in link) ||
+               link.pricePln == null ||
+               (
+                 slIsNumber(link.pricePln) &&
+                 link.pricePln >= 0 &&
+                 link.pricePln <= 1000000
+               )
+             );
+    }
+
+    function isValidWishlistItem(data, householdId) {
+      return data is map &&
+             data.keys().hasAll([
+               'householdId',
+               'name',
+               'room',
+               'estimatedPrice',
+               'links',
+               'priority',
+               'status',
+               'notes',
+               'addedByUid'
+             ]) &&
+             data.keys().hasOnly([
+               'householdId',
+               'name',
+               'room',
+               'estimatedPrice',
+               'links',
+               'priority',
+               'status',
+               'notes',
+               'addedByUid',
+               'addedByName',
+               'createdAt',
+               'updatedAt'
+             ]) &&
+             data.householdId is string &&
+             data.householdId == householdId &&
+             data.name is string &&
+             data.name.size() >= 1 &&
+             data.name.size() <= 120 &&
+             data.room is string &&
+             data.room in [
+               'Kuchnia',
+               'Salon',
+               'Łazienka',
+               'Sypialnia',
+               'Biurko / Elektronika',
+               'AGD i Sprzątanie',
+               'Przedpokój',
+               'Balkon'
+             ] &&
+             (
+               data.estimatedPrice == null ||
+               (
+                 slIsNumber(data.estimatedPrice) &&
+                 data.estimatedPrice >= 0 &&
+                 data.estimatedPrice <= 1000000
+               )
+             ) &&
+             data.links is list &&
+             data.links.size() <= 15 &&
+             (data.links.size() <= 0 || isValidWishlistLink(data.links[0])) &&
+             (data.links.size() <= 1 || isValidWishlistLink(data.links[1])) &&
+             (data.links.size() <= 2 || isValidWishlistLink(data.links[2])) &&
+             (data.links.size() <= 3 || isValidWishlistLink(data.links[3])) &&
+             (data.links.size() <= 4 || isValidWishlistLink(data.links[4])) &&
+             (data.links.size() <= 5 || isValidWishlistLink(data.links[5])) &&
+             (data.links.size() <= 6 || isValidWishlistLink(data.links[6])) &&
+             (data.links.size() <= 7 || isValidWishlistLink(data.links[7])) &&
+             (data.links.size() <= 8 || isValidWishlistLink(data.links[8])) &&
+             (data.links.size() <= 9 || isValidWishlistLink(data.links[9])) &&
+             (data.links.size() <= 10 || isValidWishlistLink(data.links[10])) &&
+             (data.links.size() <= 11 || isValidWishlistLink(data.links[11])) &&
+             (data.links.size() <= 12 || isValidWishlistLink(data.links[12])) &&
+             (data.links.size() <= 13 || isValidWishlistLink(data.links[13])) &&
+             (data.links.size() <= 14 || isValidWishlistLink(data.links[14])) &&
+             data.priority is string &&
+             data.priority in ['Pilne', 'Średnie', 'Na później', 'niski', 'normalny', 'pilny'] &&
+             data.status is string &&
+             data.status in ['Do kupienia', 'Szukamy okazji', 'Kupione', 'pomysl', 'planowane', 'kupione'] &&
+             data.notes is string &&
+             data.notes.size() <= 600 &&
+             slIsValidUid(data.addedByUid) &&
+             (
+               !('addedByName' in data) ||
+               data.addedByName == null ||
+               (data.addedByName is string && data.addedByName.size() <= 40)
+             ) &&
+             (!('createdAt' in data) || data.createdAt is timestamp) &&
+             (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    function isValidComparedProductOption(opt) {
+      return slHasExactKeys(opt, [
+               'title',
+               'estimatedPricePln',
+               'storeLabel',
+               'sourceUrl',
+               'pros',
+               'cons',
+               'isWinner'
+             ]) &&
+             opt.title is string &&
+             opt.title.size() >= 1 &&
+             opt.title.size() <= 120 &&
+             (
+               opt.estimatedPricePln == null ||
+               (
+                 slIsNumber(opt.estimatedPricePln) &&
+                 opt.estimatedPricePln >= 0 &&
+                 opt.estimatedPricePln <= 1000000
+               )
+             ) &&
+             opt.storeLabel is string &&
+             opt.storeLabel.size() <= 80 &&
+             (
+               opt.sourceUrl == null ||
+               opt.sourceUrl == '' ||
+               slIsValidUrl(opt.sourceUrl)
+             ) &&
+             opt.pros is list &&
+             opt.pros.size() <= 8 &&
+             (
+               opt.pros.size() == 0 ||
+               (
+                 opt.pros[0] is string &&
+                 opt.pros[0].size() <= 300 &&
+                 opt.pros[opt.pros.size() - 1] is string &&
+                 opt.pros[opt.pros.size() - 1].size() <= 300
+               )
+             ) &&
+             opt.cons is list &&
+             opt.cons.size() <= 8 &&
+             (
+               opt.cons.size() == 0 ||
+               (
+                 opt.cons[0] is string &&
+                 opt.cons[0].size() <= 300 &&
+                 opt.cons[opt.cons.size() - 1] is string &&
+                 opt.cons[opt.cons.size() - 1].size() <= 300
+               )
+             ) &&
+             opt.isWinner is bool;
+    }
+
+    function isValidComparisonSource(src) {
+      return slHasExactKeys(src, ['title', 'url']) &&
+             src.title is string &&
+             src.title.size() <= 300 &&
+             src.url is string &&
+             src.url.size() <= 2048 &&
+             (
+               src.url == '' ||
+               src.url.matches('^https://.*') ||
+               src.url.matches('^http://.*')
+             );
+    }
+
+    function isValidProductComparison(data, householdId) {
+      return slHasExactKeys(data, [
+               'householdId',
+               'queryTitle',
+               'criteriaNote',
+               'room',
+               'verdict',
+               'options',
+               'sources',
+               'createdByUid',
+               'createdByName',
+               'createdAt'
+             ]) &&
+             data.householdId is string &&
+             data.householdId == householdId &&
+             data.queryTitle is string &&
+             data.queryTitle.size() >= 1 &&
+             data.queryTitle.size() <= 160 &&
+             data.criteriaNote is string &&
+             data.criteriaNote.size() <= 240 &&
+             data.room is string &&
+             data.room in [
+               'Kuchnia',
+               'Salon',
+               'Łazienka',
+               'Sypialnia',
+               'Biurko / Elektronika',
+               'AGD i Sprzątanie',
+               'Przedpokój',
+               'Balkon'
+             ] &&
+             data.verdict is string &&
+             data.verdict.size() >= 1 &&
+             data.verdict.size() <= 1200 &&
+             data.options is list &&
+             data.options.size() >= 2 &&
+             data.options.size() <= 3 &&
+             isValidComparedProductOption(data.options[0]) &&
+             isValidComparedProductOption(data.options[1]) &&
+             (
+               data.options.size() == 2 ||
+               isValidComparedProductOption(data.options[2])
+             ) &&
+             data.sources is list &&
+             data.sources.size() <= 10 &&
+             (
+               data.sources.size() == 0 ||
+               (
+                 isValidComparisonSource(data.sources[0]) &&
+                 isValidComparisonSource(data.sources[data.sources.size() - 1])
+               )
+             ) &&
+             slIsValidUid(data.createdByUid) &&
+             data.createdByName is string &&
+             data.createdByName.size() >= 1 &&
+             data.createdByName.size() <= 40 &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidLegacyMeterReading(data, householdId) {
+      return slHasExactKeys(data, [
+               'householdId',
+               'utility',
+               'value',
+               'unit',
+               'readingDate',
+               'recordedByUid',
+               'photoUrl'
+             ]) &&
+             data.householdId == householdId &&
+             data.utility is string &&
+             data.utility in ['prad', 'woda_zimna', 'woda_ciepla', 'gaz', 'ogrzewanie'] &&
+             slIsNumber(data.value) &&
+             data.value >= 0 &&
+             data.value <= 100000000 &&
+             data.unit is string &&
+             data.unit in ['kWh', 'm³', 'GJ'] &&
+             slIsValidDateKey(data.readingDate) &&
+             slIsValidUid(data.recordedByUid) &&
+             (data.photoUrl == null || slIsValidUrl(data.photoUrl));
+    }
+
+    function isValidMonthlyMeterReading(data, householdId) {
+      return slHasExactKeys(data, [
+               'householdId',
+               'month',
+               'electricityKwh',
+               'coldWaterM3',
+               'hotWaterM3',
+               'heatingGj',
+               'photoUrl',
+               'recordedByUid',
+               'recordedByName',
+               'recordedAt'
+             ]) &&
+             data.householdId == householdId &&
+             data.month is string &&
+             data.month.matches('^\\d{4}-(0[1-9]|1[0-2])$') &&
+             (
+               data.electricityKwh == null ||
+               (
+                 slIsNumber(data.electricityKwh) &&
+                 data.electricityKwh >= 0 &&
+                 data.electricityKwh <= 100000000
+               )
+             ) &&
+             (
+               data.coldWaterM3 == null ||
+               (
+                 slIsNumber(data.coldWaterM3) &&
+                 data.coldWaterM3 >= 0 &&
+                 data.coldWaterM3 <= 100000000
+               )
+             ) &&
+             (
+               data.hotWaterM3 == null ||
+               (
+                 slIsNumber(data.hotWaterM3) &&
+                 data.hotWaterM3 >= 0 &&
+                 data.hotWaterM3 <= 100000000
+               )
+             ) &&
+             (
+               data.heatingGj == null ||
+               (
+                 slIsNumber(data.heatingGj) &&
+                 data.heatingGj >= 0 &&
+                 data.heatingGj <= 100000000
+               )
+             ) &&
+             (
+               data.photoUrl == null ||
+               (
+                 data.photoUrl is string &&
+                 data.photoUrl.size() <= 1024 &&
+                 (
+                   data.photoUrl.matches('^https://.*') ||
+                   data.photoUrl.matches('^http://.*')
+                 )
+               )
+             ) &&
+             slIsValidUid(data.recordedByUid) &&
+             data.recordedByName is string &&
+             data.recordedByName.size() >= 1 &&
+             data.recordedByName.size() <= 40 &&
+             data.recordedAt is timestamp;
+    }
+
+    function isValidMeterReading(data, householdId) {
+      return isValidMonthlyMeterReading(data, householdId) ||
+             isValidLegacyMeterReading(data, householdId);
+    }
+
+    function isValidVaultDocument(data, householdId) {
+      return data is map &&
+             data.keys().hasAll([
+               'householdId',
+               'title',
+               'category',
+               'issuer',
+               'expiresAt',
+               'storagePath',
+               'notes',
+               'uploadedByUid',
+               'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'householdId',
+               'title',
+               'category',
+               'issuer',
+               'expiresAt',
+               'storagePath',
+               'notes',
+               'uploadedByUid',
+               'createdAt',
+               'fileUrl',
+               'fileName',
+               'fileSizeLabel',
+               'mimeType'
+             ]) &&
+             data.householdId == householdId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.category is string &&
+             data.category in [
+               'Mieszkanie (Umowa / Protokół)',
+               'Gwarancje AGD/RTV',
+               'Kot',
+               'Inne',
+               'Najem',
+               'Gwarancje',
+               'Ubezpieczenia',
+               'Weterynarz',
+               'Uczelnia'
+             ] &&
+             data.issuer is string &&
+             data.issuer.size() <= 120 &&
+             (data.expiresAt == null || slIsValidDateKey(data.expiresAt)) &&
+             (
+               data.storagePath == null ||
+               (
+                 data.storagePath is string &&
+                 data.storagePath.size() >= 1 &&
+                 data.storagePath.size() <= 300 &&
+                 data.storagePath.matches('^households/' + householdId + '/vault/[a-zA-Z0-9._/-]+$') &&
+                 !data.storagePath.matches('.*\\.\\..*')
+               )
+             ) &&
+             data.notes is string &&
+             data.notes.size() <= 1000 &&
+             (
+               !('fileUrl' in data) ||
+               data.fileUrl == null ||
+               (
+                 data.fileUrl is string &&
+                 data.fileUrl.size() <= 1024 &&
+                 data.fileUrl.matches('^https?://.+')
+               )
+             ) &&
+             (
+               !('fileName' in data) ||
+               data.fileName == null ||
+               (data.fileName is string && data.fileName.size() <= 160)
+             ) &&
+             (
+               !('fileSizeLabel' in data) ||
+               data.fileSizeLabel == null ||
+               (data.fileSizeLabel is string && data.fileSizeLabel.size() <= 40)
+             ) &&
+             (
+               !('mimeType' in data) ||
+               data.mimeType == null ||
+               (data.mimeType is string && data.mimeType.size() <= 80)
+             ) &&
+             slIsValidUid(data.uploadedByUid) &&
+             data.createdAt is timestamp;
+    }
+
+    function isValidNoteChecklistItem(item) {
+      return item is map &&
+             slHasExactKeys(item, ['id', 'text', 'done']) &&
+             slIsValidDocId(item.id) &&
+             item.text is string &&
+             item.text.size() >= 1 &&
+             item.text.size() <= 200 &&
+             item.done is bool;
+    }
+
+    function isValidSharedNote(data, householdId) {
+      return data is map &&
+             data.keys().hasAll([
+               'householdId',
+               'title',
+               'content',
+               'isPinned',
+               'color',
+               'authorUid',
+               'updatedAt'
+             ]) &&
+             data.keys().hasOnly([
+               'householdId',
+               'title',
+               'content',
+               'isPinned',
+               'color',
+               'authorUid',
+               'updatedAt',
+               'category',
+               'checklist',
+               'authorName'
+             ]) &&
+             data.householdId == householdId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.content is string &&
+             data.content.size() <= 5000 &&
+             data.isPinned is bool &&
+             data.color is string &&
+             data.color in ['domyslny', 'zolty', 'niebieski', 'zielony', 'rozowy'] &&
+             (
+               !('category' in data) ||
+               (
+                 data.category is string &&
+                 data.category in [
+                   'Ważne kody i dane',
+                   'Filmy i seriale',
+                   'Pomysły na wyjścia',
+                   'Inne'
+                 ]
+               )
+             ) &&
+             (
+               !('checklist' in data) ||
+               (
+                 data.checklist is list &&
+                 data.checklist.size() <= 60 &&
+                 (
+                   data.checklist.size() == 0 ||
+                   (
+                     isValidNoteChecklistItem(data.checklist[0]) &&
+                     isValidNoteChecklistItem(data.checklist[data.checklist.size() - 1])
+                   )
+                 )
+               )
+             ) &&
+             (
+               !('authorName' in data) ||
+               data.authorName == null ||
+               (data.authorName is string && data.authorName.size() <= 40)
+             ) &&
+             slIsValidUid(data.authorUid) &&
+             data.updatedAt is timestamp;
+    }
+
+    function isValidScheduleEvent(data, householdId) {
+      return data is map &&
+             data.keys().hasAll([
+               'householdId',
+               'ownerUid',
+               'title',
+               'category',
+               'date',
+               'startTime',
+               'endTime',
+               'location',
+               'recurrence'
+             ]) &&
+             data.keys().hasOnly([
+               'householdId',
+               'ownerUid',
+               'title',
+               'category',
+               'date',
+               'startTime',
+               'endTime',
+               'location',
+               'recurrence',
+               'privacyMode',
+               'dayOfWeek',
+               'shiftTemplateId'
+             ]) &&
+             data.householdId == householdId &&
+             (data.ownerUid == 'shared' || slIsValidUid(data.ownerUid)) &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 120 &&
+             data.category is string &&
+             data.category in [
+               'Uczelnia',
+               'Praca',
+               'Siłownia',
+               'Wspólne',
+               'Wspólne / Dom',
+               'Dom rodzinny',
+               'Inne'
+             ] &&
+             slIsValidDateKey(data.date) &&
+             slIsValidTimeHHMM(data.startTime) &&
+             slIsValidTimeHHMM(data.endTime) &&
+             (data.location == null || (data.location is string && data.location.size() <= 120)) &&
+             data.recurrence is string &&
+             data.recurrence in [
+               'brak',
+               'co_tydzien',
+               'tydzien_parzysty',
+               'tydzien_nieparzysty',
+               'co_2_tygodnie'
+             ] &&
+             (
+               !('privacyMode' in data) ||
+               data.privacyMode == null ||
+               (data.privacyMode is string && data.privacyMode in ['details', 'busy_only'])
+             ) &&
+             (
+               !('dayOfWeek' in data) ||
+               data.dayOfWeek == null ||
+               (data.dayOfWeek is int && data.dayOfWeek >= 0 && data.dayOfWeek <= 6)
+             ) &&
+             (
+               !('shiftTemplateId' in data) ||
+               data.shiftTemplateId == null ||
+               slIsValidDocId(data.shiftTemplateId)
+             );
+    }
+
+    function isValidStudyExam(data, householdId) {
+      return data is map &&
+             data.keys().hasAll([
+               'householdId',
+               'ownerUid',
+               'subject',
+               'examType',
+               'date',
+               'time',
+               'location',
+               'preparationPercent',
+               'notes'
+             ]) &&
+             data.keys().hasOnly([
+               'householdId',
+               'ownerUid',
+               'subject',
+               'examType',
+               'date',
+               'time',
+               'location',
+               'preparationPercent',
+               'notes',
+               'stressLevel',
+               'passed'
+             ]) &&
+             data.householdId == householdId &&
+             slIsValidUid(data.ownerUid) &&
+             data.subject is string &&
+             data.subject.size() >= 1 &&
+             data.subject.size() <= 120 &&
+             data.examType is string &&
+             data.examType in [
+               'Kolokwium',
+               'Egzamin',
+               'Projekt / Oddanie',
+               'Zaliczenie',
+               'egzamin',
+               'kolokwium',
+               'projekt',
+               'zaliczenie'
+             ] &&
+             slIsValidDateKey(data.date) &&
+             (data.time == null || slIsValidTimeHHMM(data.time)) &&
+             (data.location == null || (data.location is string && data.location.size() <= 120)) &&
+             data.preparationPercent is int &&
+             data.preparationPercent >= 0 &&
+             data.preparationPercent <= 100 &&
+             data.notes is string &&
+             data.notes.size() <= 1000 &&
+             (
+               !('stressLevel' in data) ||
+               data.stressLevel == null ||
+               (data.stressLevel is string && data.stressLevel in ['Luz', 'Średnie', 'Ciężkie / Sesja'])
+             ) &&
+             (
+               !('passed' in data) ||
+               data.passed is bool
+             );
+    }
+
+    function isValidGymLog(data, householdId) {
+      return data is map &&
+             data.keys().hasAll([
+               'householdId',
+               'ownerUid',
+               'date',
+               'workoutName',
+               'durationMinutes',
+               'notes',
+               'pulseForgePlanId'
+             ]) &&
+             data.keys().hasOnly([
+               'householdId',
+               'ownerUid',
+               'date',
+               'workoutName',
+               'durationMinutes',
+               'notes',
+               'pulseForgePlanId',
+               'tag'
+             ]) &&
+             data.householdId == householdId &&
+             slIsValidUid(data.ownerUid) &&
+             slIsValidDateKey(data.date) &&
+             data.workoutName is string &&
+             data.workoutName.size() >= 1 &&
+             data.workoutName.size() <= 120 &&
+             data.durationMinutes is int &&
+             data.durationMinutes >= 1 &&
+             data.durationMinutes <= 600 &&
+             data.notes is string &&
+             data.notes.size() <= 1000 &&
+             (data.pulseForgePlanId == null || slIsValidDocId(data.pulseForgePlanId)) &&
+             (
+               !('tag' in data) ||
+               data.tag == null ||
+               (data.tag is string && data.tag in ['Góra', 'Dół', 'FBW', 'Cardio', 'Inne'])
+             );
+    }
+
+    function isValidTodoItem(data, householdId) {
+      return data is map &&
+             data.keys().hasAll([
+               'householdId',
+               'title',
+               'isDone',
+               'assignedToUid',
+               'dueDate',
+               'priority',
+               'createdByUid',
+               'createdAt'
+             ]) &&
+             data.keys().hasOnly([
+               'householdId',
+               'title',
+               'isDone',
+               'assignedToUid',
+               'dueDate',
+               'priority',
+               'createdByUid',
+               'createdAt',
+               'scope'
+             ]) &&
+             data.householdId == householdId &&
+             data.title is string &&
+             data.title.size() >= 1 &&
+             data.title.size() <= 160 &&
+             data.isDone is bool &&
+             (data.assignedToUid == null || slIsValidUid(data.assignedToUid)) &&
+             (data.dueDate == null || slIsValidDateKey(data.dueDate)) &&
+             data.priority is string &&
+             data.priority in ['niski', 'normalny', 'pilny'] &&
+             slIsValidUid(data.createdByUid) &&
+             data.createdAt is timestamp &&
+             (
+               !('scope' in data) ||
+               data.scope == null ||
+               (data.scope is string && data.scope in ['shared', 'private'])
+             );
+    }
+
+    function isValidPetSupply(supply) {
+      return supply is map &&
+             supply.keys().hasAll(['name', 'stockLevel', 'daysLeft']) &&
+             supply.keys().hasOnly(['key', 'name', 'percent', 'stockLevel', 'daysLeft']) &&
+             (
+               !('key' in supply) ||
+               (supply.key is string && supply.key.size() >= 1 && supply.key.size() <= 40)
+             ) &&
+             supply.name is string &&
+             supply.name.size() >= 1 &&
+             supply.name.size() <= 80 &&
+             (
+               !('percent' in supply) ||
+               (supply.percent is int && supply.percent >= 0 && supply.percent <= 100)
+             ) &&
+             supply.stockLevel is string &&
+             supply.stockLevel in ['duzo', 'malo', 'konczy_sie', 'brak'] &&
+             (supply.daysLeft == null || (supply.daysLeft is int && supply.daysLeft >= 0 && supply.daysLeft <= 3650));
+    }
+
+    function isValidPetHealthRecord(rec) {
+      return slHasExactKeys(rec, ['id', 'type', 'title', 'date', 'nextDueDate', 'notes']) &&
+             slIsValidDocId(rec.id) &&
+             rec.type is string &&
+             rec.type in [
+               'Szczepienie',
+               'Odrobaczanie',
+               'Sterylizacja / Kastracja',
+               'Waga',
+               'Wizyta u weta',
+               'szczepienie',
+               'odrobaczanie',
+               'wizyta',
+               'lek',
+               'inne'
+             ] &&
+             rec.title is string &&
+             rec.title.size() >= 1 &&
+             rec.title.size() <= 120 &&
+             slIsValidDateKey(rec.date) &&
+             (rec.nextDueDate == null || slIsValidDateKey(rec.nextDueDate)) &&
+             rec.notes is string &&
+             rec.notes.size() <= 600;
+    }
+
+    function isValidPetCare(data, householdId) {
+      return slHasExactKeys(data, [
+               'householdId',
+               'catName',
+               'weightKg',
+               'dailyStatus',
+               'supplies',
+               'healthRecords',
+               'vetInfo'
+             ]) &&
+             data.householdId == householdId &&
+             data.catName is string &&
+             data.catName.size() >= 1 &&
+             data.catName.size() <= 50 &&
+             (data.weightKg == null || (slIsNumber(data.weightKg) && data.weightKg > 0 && data.weightKg <= 50)) &&
+             data.dailyStatus is map &&
+             data.dailyStatus.keys().hasAll([
+               'dateKey',
+               'fedMorningByUid',
+               'fedEveningByUid',
+               'waterChangedByUid',
+               'litterCleanedByUid'
+             ]) &&
+             data.dailyStatus.keys().hasOnly([
+               'dateKey',
+               'fedMorningByUid',
+               'fedEveningByUid',
+               'waterChangedByUid',
+               'litterCleanedByUid',
+               'fedMorningByName',
+               'fedMorningAt',
+               'fedEveningByName',
+               'fedEveningAt',
+               'waterChangedByName',
+               'waterChangedAt',
+               'litterCleanedByName',
+               'litterCleanedAt'
+             ]) &&
+             slIsValidDateKey(data.dailyStatus.dateKey) &&
+             (data.dailyStatus.fedMorningByUid == null || slIsValidUid(data.dailyStatus.fedMorningByUid)) &&
+             (data.dailyStatus.fedEveningByUid == null || slIsValidUid(data.dailyStatus.fedEveningByUid)) &&
+             (data.dailyStatus.waterChangedByUid == null || slIsValidUid(data.dailyStatus.waterChangedByUid)) &&
+             (data.dailyStatus.litterCleanedByUid == null || slIsValidUid(data.dailyStatus.litterCleanedByUid)) &&
+             (!('fedMorningByName' in data.dailyStatus) || data.dailyStatus.fedMorningByName == null || (data.dailyStatus.fedMorningByName is string && data.dailyStatus.fedMorningByName.size() <= 40)) &&
+             (!('fedMorningAt' in data.dailyStatus) || data.dailyStatus.fedMorningAt == null || (data.dailyStatus.fedMorningAt is string && data.dailyStatus.fedMorningAt.size() <= 40)) &&
+             (!('fedEveningByName' in data.dailyStatus) || data.dailyStatus.fedEveningByName == null || (data.dailyStatus.fedEveningByName is string && data.dailyStatus.fedEveningByName.size() <= 40)) &&
+             (!('fedEveningAt' in data.dailyStatus) || data.dailyStatus.fedEveningAt == null || (data.dailyStatus.fedEveningAt is string && data.dailyStatus.fedEveningAt.size() <= 40)) &&
+             (!('waterChangedByName' in data.dailyStatus) || data.dailyStatus.waterChangedByName == null || (data.dailyStatus.waterChangedByName is string && data.dailyStatus.waterChangedByName.size() <= 40)) &&
+             (!('waterChangedAt' in data.dailyStatus) || data.dailyStatus.waterChangedAt == null || (data.dailyStatus.waterChangedAt is string && data.dailyStatus.waterChangedAt.size() <= 40)) &&
+             (!('litterCleanedByName' in data.dailyStatus) || data.dailyStatus.litterCleanedByName == null || (data.dailyStatus.litterCleanedByName is string && data.dailyStatus.litterCleanedByName.size() <= 40)) &&
+             (!('litterCleanedAt' in data.dailyStatus) || data.dailyStatus.litterCleanedAt == null || (data.dailyStatus.litterCleanedAt is string && data.dailyStatus.litterCleanedAt.size() <= 40)) &&
+             data.supplies is list &&
+             data.supplies.size() <= 50 &&
+             (
+               data.supplies.size() == 0 ||
+               (
+                 isValidPetSupply(data.supplies[0]) &&
+                 isValidPetSupply(data.supplies[data.supplies.size() - 1])
+               )
+             ) &&
+             data.healthRecords is list &&
+             data.healthRecords.size() <= 100 &&
+             (
+               data.healthRecords.size() == 0 ||
+               (
+                 isValidPetHealthRecord(data.healthRecords[0]) &&
+                 isValidPetHealthRecord(data.healthRecords[data.healthRecords.size() - 1])
+               )
+             ) &&
+             slHasExactKeys(data.vetInfo, ['clinicName', 'phone', 'address', 'patientNumber']) &&
+             data.vetInfo.clinicName is string &&
+             data.vetInfo.clinicName.size() <= 120 &&
+             data.vetInfo.phone is string &&
+             data.vetInfo.phone.size() <= 40 &&
+             data.vetInfo.address is string &&
+             data.vetInfo.address.size() <= 200 &&
+             data.vetInfo.patientNumber is string &&
+             data.vetInfo.patientNumber.size() <= 60;
+    }
+
+    function isValidMoveInEntry(data, householdId) {
+      return slHasExactKeys(data, [
+               'householdId',
+               'room',
+               'description',
+               'photoUrl',
+               'recordedDateKey',
+               'recordedByUid',
+               'recordedByName',
+               'createdAt'
+             ]) &&
+             data.householdId == householdId &&
+             data.room is string &&
+             data.room in [
+               'Kuchnia',
+               'Salon',
+               'Łazienka',
+               'Sypialnia',
+               'Biurko / Elektronika',
+               'AGD i Sprzątanie',
+               'Przedpokój',
+               'Balkon'
+             ] &&
+             data.description is string &&
+             data.description.size() >= 1 &&
+             data.description.size() <= 400 &&
+             (
+               data.photoUrl == null ||
+               (
+                 data.photoUrl is string &&
+                 data.photoUrl.size() <= 1024 &&
+                 data.photoUrl.matches('^https?://.+')
+               )
+             ) &&
+             slIsValidDateKey(data.recordedDateKey) &&
+             slIsValidUid(data.recordedByUid) &&
+             data.recordedByName is string &&
+             data.recordedByName.size() >= 1 &&
+             data.recordedByName.size() <= 40 &&
+             data.createdAt is timestamp;
+    }
+
+    // =========================================================================
+    // 1. PulseForge + Shared User Profile: users/{userId}
+    // =========================================================================
+    match /users/{userId} {
+      // Strict owner-only read (document contains PII: email, fcmTokens, profile).
+      allow read: if isVerifiedOwner(userId);
+
+      // Allows both PulseForge profile creation and SyncLife `{ merge: true }`
+      // bootstrap while blocking privilege-escalation fields.
+      allow create: if isVerifiedOwner(userId) &&
+                       slIsValidDocId(userId) &&
+                       uidUnchanged() &&
+                       !request.resource.data.keys().hasAny([
+                         'role',
+                         'roles',
+                         'isAdmin',
+                         'admin',
+                         'permissions',
+                         'claims'
+                       ]) &&
+                       pfIsValidUserProfile(request.resource.data, userId);
+
+      allow update: if isVerifiedOwner(userId) &&
+                       slIsValidDocId(userId) &&
+                       uidNotModified() &&
+                       (!('userId' in resource.data) || request.resource.data.userId == resource.data.userId) &&
+                       (!('createdAt' in resource.data) || request.resource.data.createdAt == resource.data.createdAt) &&
+                       !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                         'role',
+                         'roles',
+                         'isAdmin',
+                         'admin',
+                         'permissions',
+                         'claims'
+                       ]) &&
+                       pfIsValidUserProfile(request.resource.data, userId);
+
+      // Prevent accidental user root deletion (protects subcollections from orphaning).
+      allow delete: if false;
+
+      // -----------------------------------------------------------------------
+      // PulseForge Subcollection: users/{userId}/customQuickProducts/{productId}
+      // Exact schema & validation from INTEGRACJA.md Section 2.2
+      // -----------------------------------------------------------------------
+      match /customQuickProducts/{productId} {
+        allow read: if isVerifiedOwner(userId) &&
+                       pfHasValidParentUser(userId);
+
+        allow create: if isVerifiedOwner(userId) &&
+                         pfHasValidParentUser(userId) &&
+                         slIsValidDocId(productId) &&
+                         pfIsValidCustomQuickProduct(request.resource.data, userId) &&
+                         request.resource.data.createdAt == request.time &&
+                         request.resource.data.updatedAt == request.time;
+
+        allow update: if isVerifiedOwner(userId) &&
+                         pfHasValidParentUser(userId) &&
+                         slIsValidDocId(productId) &&
+                         pfIsValidCustomQuickProduct(request.resource.data, userId) &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+                           'name',
+                           'category',
+                           'portionLabel',
+                           'baseGrams',
+                           'calories',
+                           'protein',
+                           'carbs',
+                           'fat',
+                           'updatedAt'
+                         ]) &&
+                         slAreImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+                         request.resource.data.updatedAt == request.time;
+
+        allow delete: if isVerifiedOwner(userId) &&
+                         pfHasValidParentUser(userId) &&
+                         slIsValidDocId(productId);
+      }
+
+      // -----------------------------------------------------------------------
+      // PulseForge Subcollection: users/{userId}/meals/{mealId}
+      // Exact schema & validation from INTEGRACJA.md Section 2.3
+      // -----------------------------------------------------------------------
+      match /meals/{mealId} {
+        allow read: if isVerifiedOwner(userId) &&
+                       pfHasValidParentUser(userId);
+
+        allow create: if isVerifiedOwner(userId) &&
+                         pfHasValidParentUser(userId) &&
+                         slIsValidDocId(mealId) &&
+                         pfIsValidMeal(request.resource.data, userId) &&
+                         request.resource.data.createdAt == request.time &&
+                         request.resource.data.updatedAt == request.time;
+
+        allow update: if isVerifiedOwner(userId) &&
+                         pfHasValidParentUser(userId) &&
+                         slIsValidDocId(mealId) &&
+                         pfIsValidMeal(request.resource.data, userId) &&
+                         slAreImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+                         request.resource.data.updatedAt == request.time;
+
+        allow delete: if isVerifiedOwner(userId) &&
+                         pfHasValidParentUser(userId) &&
+                         slIsValidDocId(mealId);
+      }
+
+      // -----------------------------------------------------------------------
+      // PulseForge Subcollection: users/{userId}/favorite_meals/{favoriteId}
+      // Exact schema & validation from INTEGRACJA.md Section 2.4
+      // -----------------------------------------------------------------------
+      match /favorite_meals/{favoriteId} {
+        allow read: if isVerifiedOwner(userId) &&
+                       pfHasValidParentUser(userId);
+
+        allow create: if isVerifiedOwner(userId) &&
+                         pfHasValidParentUser(userId) &&
+                         slIsValidDocId(favoriteId) &&
+                         pfIsValidFavoriteMeal(request.resource.data, userId) &&
+                         request.resource.data.createdAt == request.time &&
+                         request.resource.data.updatedAt == request.time;
+
+        allow update: if isVerifiedOwner(userId) &&
+                         pfHasValidParentUser(userId) &&
+                         slIsValidDocId(favoriteId) &&
+                         pfIsValidFavoriteMeal(request.resource.data, userId) &&
+                         slAreImmutableFieldsUnchanged(['userId', 'createdAt']) &&
+                         request.resource.data.updatedAt == request.time;
+
+        allow delete: if isVerifiedOwner(userId) &&
+                         pfHasValidParentUser(userId) &&
+                         slIsValidDocId(favoriteId);
+      }
+
+      // -----------------------------------------------------------------------
+      // MERGE GUIDANCE FOR REMAINING PULSEFORGE SUBCOLLECTIONS:
+      // Do NOT add a wildcard `match /{subcollection}/{docId} { allow write: ... }`
+      // here (would bypass field validation). When merging into PulseForge's
+      // production `firestore.rules`, keep PulseForge's explicit validated `match`
+      // blocks for:
+      //   - dailyHydration/{dateKey}
+      //   - dailySteps/{dateKey}
+      //   - dailyDayTypes/{dateKey}
+      //   - daily_calorie_adjustments/{dateKey}
+      //   - weightLogs/{dateKey}
+      //   - sleepLogs/{sleepId}
+      //   - workoutPlans/{planId}
+      //   - workoutAdaptations/{dateKey}
+      //   - customExercises/{exerciseId}
+      //   - exerciseStats/{exerciseKey}
+      //   - exerciseNotes/{exerciseKey}
+      //   - chatMessages/{messageId}
+      // -----------------------------------------------------------------------
+    }
+
+    // =========================================================================
+    // 2. Shared Top-Level Pantry Collection: pantry_items/{itemId}
+    //    Accessible to item owner OR verified member of `householdId` (`memberUids`)
+    // =========================================================================
+    match /pantry_items/{itemId} {
+      allow read: if isVerifiedUser() &&
+                     (
+                       resource.data.ownerId == request.auth.uid ||
+                       slIsHouseholdMember(resource.data.householdId)
+                     );
+
+      allow create: if isVerifiedUser() &&
+                       slIsValidDocId(itemId) &&
+                       isValidPantryItemCore(request.resource.data) &&
+                       request.resource.data.updatedAt == request.time &&
+                       (
+                         (
+                           slIsHouseholdMember(request.resource.data.householdId) &&
+                           (
+                             request.resource.data.ownerId == request.auth.uid ||
+                             request.resource.data.ownerId == 'shared'
+                           )
+                         ) ||
+                         (
+                           // Personal PulseForge-only pantry item scoped to user's own namespace
+                           // (blocks injecting items into another user's householdId).
+                           request.resource.data.ownerId == request.auth.uid &&
+                           request.resource.data.householdId == 'personal_' + request.auth.uid &&
+                           !exists(/databases/$(database)/documents/households/$(request.resource.data.householdId))
+                         )
+                       );
+
+      allow update: if isVerifiedUser() &&
+                       slIsValidDocId(itemId) &&
+                       (
+                         resource.data.ownerId == request.auth.uid ||
+                         slIsHouseholdMember(resource.data.householdId)
+                       ) &&
+                       isValidPantryItemCore(request.resource.data) &&
+                       slAreImmutableFieldsUnchanged(['householdId']) &&
+                       (
+                         request.resource.data.ownerId == resource.data.ownerId ||
+                         request.resource.data.ownerId == request.auth.uid ||
+                         (
+                           request.resource.data.ownerId == 'shared' &&
+                           slIsHouseholdMember(resource.data.householdId)
+                         )
+                       ) &&
+                       request.resource.data.updatedAt == request.time;
+
+      allow delete: if isVerifiedUser() &&
+                       slIsValidDocId(itemId) &&
+                       (
+                         resource.data.ownerId == request.auth.uid ||
+                         slIsHouseholdMember(resource.data.householdId)
+                       );
+    }
+
+    // =========================================================================
+    // 3. Household Invite Lookup: householdInvites/{inviteCode}
+    // =========================================================================
+    match /householdInvites/{inviteCode} {
+      // Exact-code lookup only (no PII stored); `list` strictly denied.
+      allow get: if isVerifiedUser() &&
+                    slIsValidInviteCode(inviteCode);
+      allow list: if false;
+
+      // Batch-safe creation using `existsAfter`/`getAfter` gated by `memberUids`.
+      allow create: if isVerifiedUser() &&
+                       isValidHouseholdInvite(request.resource.data, inviteCode) &&
+                       request.resource.data.createdBy == request.auth.uid &&
+                       request.resource.data.createdAt == request.time &&
+                       existsAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)) &&
+                       getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.inviteCode == inviteCode &&
+                       request.auth.uid in getAfter(/databases/$(database)/documents/households/$(request.resource.data.householdId)).data.memberUids;
+
+      allow update: if false;
+
+      allow delete: if isVerifiedUser() &&
+                       slIsValidInviteCode(inviteCode) &&
+                       exists(/databases/$(database)/documents/households/$(resource.data.householdId)) &&
+                       request.auth.uid in get(/databases/$(database)/documents/households/$(resource.data.householdId)).data.memberUids;
+    }
+
+    // =========================================================================
+    // 4. SyncLife Households & Subcollections (strictly gated by `memberUids`)
+    // =========================================================================
+    match /households/{householdId} {
+      // Member-only read; supports `getDoc` and `where('memberUids', 'array-contains', uid)`.
+      allow read: if isVerifiedUser() &&
+                     request.auth.uid in resource.data.memberUids;
+
+      allow create: if isVerifiedUser() &&
+                       slIsValidDocId(householdId) &&
+                       isValidHousehold(request.resource.data, false) &&
+                       request.resource.data.createdBy == request.auth.uid &&
+                       request.resource.data.memberUids == [request.auth.uid] &&
+                       request.resource.data.memberIds == [request.auth.uid] &&
+                       request.resource.data.members.keys().hasAll([request.auth.uid]) &&
+                       request.resource.data.members.keys().hasOnly([request.auth.uid]) &&
+                       request.resource.data.createdAt == request.time &&
+                       request.resource.data.updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+                       slIsValidDocId(householdId) &&
+                       (
+                         slIsExistingMemberHouseholdUpdate() ||
+                         slIsInviteJoinHouseholdUpdate(householdId)
+                       );
+
+      // Only the sole remaining member can delete the household document.
+      allow delete: if isVerifiedUser() &&
+                       slIsValidDocId(householdId) &&
+                       resource.data.memberUids == [request.auth.uid];
+
+      // -----------------------------------------------------------------------
+      // Subcollection: households/{householdId}/shoppingItems/{itemId}
+      // -----------------------------------------------------------------------
+      match /shoppingItems/{itemId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(itemId) &&
+                         isValidShoppingItem(request.resource.data, householdId) &&
+                         request.resource.data.addedByUid == request.auth.uid &&
+                         (
+                           request.resource.data.checkedByUid == null ||
+                           request.resource.data.checkedByUid == request.auth.uid
+                         ) &&
+                         request.resource.data.createdAt == request.time &&
+                         request.resource.data.updatedAt == request.time;
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(itemId) &&
+                         isValidShoppingItem(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged([
+                           'householdId',
+                           'addedBy',
+                           'addedByUid',
+                           'createdAt'
+                         ]) &&
+                         (
+                           request.resource.data.checkedByUid == null ||
+                           request.resource.data.checkedByUid == request.auth.uid ||
+                           (
+                             !request.resource.data.diff(resource.data).affectedKeys().hasAny([
+                               'checked',
+                               'checkedByUid',
+                               'checkedByName'
+                             ]) &&
+                             request.resource.data.checkedByUid == resource.data.checkedByUid
+                           )
+                         ) &&
+                         request.resource.data.updatedAt == request.time;
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: households/{householdId}/notifications/{notificationId}
+      // -----------------------------------------------------------------------
+      match /notifications/{notificationId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(notificationId) &&
+                         isValidNotification(request.resource.data, householdId) &&
+                         request.resource.data.senderUid == request.auth.uid &&
+                         (
+                           request.resource.data.recipientUid == null ||
+                           slIsMemberUidOfHousehold(householdId, request.resource.data.recipientUid)
+                         ) &&
+                         request.resource.data.read == false &&
+                         request.resource.data.createdAt == request.time;
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(notificationId) &&
+                         isValidNotification(request.resource.data, householdId) &&
+                         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']) &&
+                         request.resource.data.read is bool;
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      // -----------------------------------------------------------------------
+      // Subcollection: households/{householdId}/pantryItems/{itemId}
+      // -----------------------------------------------------------------------
+      match /pantryItems/{itemId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(itemId) &&
+                         isValidPantryItem(request.resource.data, householdId) &&
+                         (
+                           request.resource.data.ownerId == request.auth.uid ||
+                           request.resource.data.ownerId == 'shared'
+                         ) &&
+                         request.resource.data.updatedAt == request.time;
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(itemId) &&
+                         isValidPantryItem(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId']) &&
+                         (
+                           request.resource.data.ownerId == resource.data.ownerId ||
+                           request.resource.data.ownerId == request.auth.uid ||
+                           request.resource.data.ownerId == 'shared'
+                         ) &&
+                         request.resource.data.updatedAt == request.time;
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      // -----------------------------------------------------------------------
+      // Future Household Subcollections (strictly gated by `memberUids` + schema)
+      // -----------------------------------------------------------------------
+
+      match /expenses/{expenseId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(expenseId) &&
+                         isValidExpense(request.resource.data, householdId) &&
+                         slIsMemberUidOfHousehold(householdId, request.resource.data.paidByUid) &&
+                         request.resource.data.createdAt == request.time;
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(expenseId) &&
+                         isValidExpense(request.resource.data, householdId) &&
+                         slIsMemberUidOfHousehold(householdId, request.resource.data.paidByUid) &&
+                         slAreImmutableFieldsUnchanged(['householdId', 'createdAt']);
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /savingsGoals/{goalId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(goalId) &&
+                         isValidSavingsGoal(request.resource.data, householdId) &&
+                         request.resource.data.createdAt == request.time;
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(goalId) &&
+                         isValidSavingsGoal(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId', 'createdAt']);
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /chores/{choreId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(choreId) &&
+                         isValidChore(request.resource.data, householdId) &&
+                         (
+                           request.resource.data.assignedToUid == null ||
+                           slIsMemberUidOfHousehold(householdId, request.resource.data.assignedToUid)
+                         ) &&
+                         (
+                           request.resource.data.lastDoneByUid == null ||
+                           request.resource.data.lastDoneByUid == request.auth.uid
+                         );
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(choreId) &&
+                         isValidChore(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId']) &&
+                         (
+                           request.resource.data.assignedToUid == null ||
+                           slIsMemberUidOfHousehold(householdId, request.resource.data.assignedToUid)
+                         ) &&
+                         (
+                           request.resource.data.lastDoneByUid == null ||
+                           request.resource.data.lastDoneByUid == resource.data.lastDoneByUid ||
+                           request.resource.data.lastDoneByUid == request.auth.uid
+                         );
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /wishlistItems/{itemId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(itemId) &&
+                         isValidWishlistItem(request.resource.data, householdId) &&
+                         request.resource.data.addedByUid == request.auth.uid;
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(itemId) &&
+                         isValidWishlistItem(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId', 'addedByUid']);
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /apartment_wishlist/{itemId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(itemId) &&
+                         isValidWishlistItem(request.resource.data, householdId) &&
+                         request.resource.data.addedByUid == request.auth.uid;
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(itemId) &&
+                         isValidWishlistItem(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId', 'addedByUid']);
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /comparisons/{comparisonId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(comparisonId) &&
+                         isValidProductComparison(request.resource.data, householdId) &&
+                         request.resource.data.createdByUid == request.auth.uid &&
+                         request.resource.data.createdAt == request.time;
+
+        allow update: if false;
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /meterReadings/{readingId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(readingId) &&
+                         isValidMeterReading(request.resource.data, householdId) &&
+                         request.resource.data.recordedByUid == request.auth.uid;
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(readingId) &&
+                         isValidMeterReading(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId']) &&
+                         (
+                           request.resource.data.recordedByUid == resource.data.recordedByUid ||
+                           request.resource.data.recordedByUid == request.auth.uid
+                         );
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /vaultDocuments/{docId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(docId) &&
+                         isValidVaultDocument(request.resource.data, householdId) &&
+                         request.resource.data.uploadedByUid == request.auth.uid &&
+                         request.resource.data.createdAt == request.time;
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(docId) &&
+                         isValidVaultDocument(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId', 'uploadedByUid', 'createdAt']);
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /sharedNotes/{noteId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(noteId) &&
+                         isValidSharedNote(request.resource.data, householdId) &&
+                         request.resource.data.authorUid == request.auth.uid &&
+                         request.resource.data.updatedAt == request.time;
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(noteId) &&
+                         isValidSharedNote(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId', 'authorUid']) &&
+                         request.resource.data.updatedAt == request.time;
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /scheduleEvents/{eventId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(eventId) &&
+                         isValidScheduleEvent(request.resource.data, householdId) &&
+                         (
+                           request.resource.data.ownerUid == request.auth.uid ||
+                           request.resource.data.ownerUid == 'shared'
+                         );
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(eventId) &&
+                         isValidScheduleEvent(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId']) &&
+                         (
+                           request.resource.data.ownerUid == resource.data.ownerUid ||
+                           request.resource.data.ownerUid == request.auth.uid ||
+                           request.resource.data.ownerUid == 'shared'
+                         );
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /studyExams/{examId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(examId) &&
+                         isValidStudyExam(request.resource.data, householdId) &&
+                         slIsMemberUidOfHousehold(householdId, request.resource.data.ownerUid);
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(examId) &&
+                         isValidStudyExam(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId', 'ownerUid']);
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /gymLogs/{logId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(logId) &&
+                         isValidGymLog(request.resource.data, householdId) &&
+                         request.resource.data.ownerUid == request.auth.uid;
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(logId) &&
+                         isValidGymLog(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId', 'ownerUid']);
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /todoItems/{todoId} {
+        allow read: if slIsHouseholdMember(householdId) &&
+                       (
+                         !('scope' in resource.data) ||
+                         resource.data.scope == null ||
+                         resource.data.scope == 'shared' ||
+                         resource.data.createdByUid == request.auth.uid
+                       );
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(todoId) &&
+                         isValidTodoItem(request.resource.data, householdId) &&
+                         request.resource.data.createdByUid == request.auth.uid &&
+                         (
+                           request.resource.data.get('scope', 'shared') != 'private' ||
+                           request.resource.data.createdByUid == request.auth.uid
+                         ) &&
+                         (
+                           request.resource.data.assignedToUid == null ||
+                           slIsMemberUidOfHousehold(householdId, request.resource.data.assignedToUid)
+                         ) &&
+                         request.resource.data.createdAt == request.time;
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(todoId) &&
+                         (
+                           !('scope' in resource.data) ||
+                           resource.data.scope == null ||
+                           resource.data.scope == 'shared' ||
+                           resource.data.createdByUid == request.auth.uid
+                         ) &&
+                         (
+                           !('scope' in request.resource.data) ||
+                           request.resource.data.scope == null ||
+                           request.resource.data.scope == 'shared' ||
+                           request.resource.data.createdByUid == request.auth.uid
+                         ) &&
+                         isValidTodoItem(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId', 'createdByUid', 'createdAt']) &&
+                         (
+                           request.resource.data.assignedToUid == null ||
+                           slIsMemberUidOfHousehold(householdId, request.resource.data.assignedToUid)
+                         );
+
+        allow delete: if slIsHouseholdMember(householdId) &&
+                         (
+                           !('scope' in resource.data) ||
+                           resource.data.scope == null ||
+                           resource.data.scope == 'shared' ||
+                           resource.data.createdByUid == request.auth.uid
+                         );
+      }
+
+      match /petCare/{petId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(petId) &&
+                         isValidPetCare(request.resource.data, householdId);
+
+        allow update: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(petId) &&
+                         isValidPetCare(request.resource.data, householdId) &&
+                         slAreImmutableFieldsUnchanged(['householdId']);
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+
+      match /moveInEntries/{entryId} {
+        allow read: if slIsHouseholdMember(householdId);
+
+        allow create: if slIsHouseholdMember(householdId) &&
+                         slIsValidDocId(entryId) &&
+                         isValidMoveInEntry(request.resource.data, householdId) &&
+                         request.resource.data.recordedByUid == request.auth.uid &&
+                         request.resource.data.createdAt == request.time;
+
+        // Deposit-proof evidence entries are immutable once timestamped.
+        allow update: if false;
+
+        allow delete: if slIsHouseholdMember(householdId);
+      }
+    }
+
+    // =========================================================================
+    // Default Deny Catch-All (MUST remain the final rule)
+    // =========================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

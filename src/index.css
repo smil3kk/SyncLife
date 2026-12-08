@@ -9,6 +9,7 @@
 :root,
 [data-theme="apple-dark"] {
   --bg-canvas: #0A0A0C;
+  --bg-surface: #101014;
   --bg-card: #141418;
   --bg-elevated: #1C1C22;
   --bg-glass: rgba(10, 10, 12, 0.84);
@@ -24,16 +25,24 @@
   --accent-soft: rgba(96, 165, 250, 0.15);
   --accent-border: rgba(96, 165, 250, 0.34);
   --ring-focus: rgba(96, 165, 250, 0.65);
+  --radius-card: 1rem;
+  /* Subtelne akcenty modułów (Dziś / Zakupy / Dom i Kot / Finanse / Plan) */
+  --mod-today: #60A5FA;
+  --mod-shopping: #34D399;
+  --mod-home: #FBBF24;
+  --mod-finance: #F472B6;
+  --mod-plan: #A78BFA;
 }
 
 /* Theme 2: Fioletowo-ciemny */
 [data-theme="violet-dark"] {
   --bg-canvas: #0E0A1A;
+  --bg-surface: #140F24;
   --bg-card: #1A132B;
   --bg-elevated: #231A3A;
   --bg-glass: rgba(14, 10, 26, 0.84);
   --bg-nav: rgba(22, 15, 38, 0.92);
-  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-subtle: rgba(192, 132, 252, 0.15);
   --border-strong: rgba(168, 85, 247, 0.3);
   --text-primary: #FAF5FF;
   --text-secondary: #B7A9CE;
@@ -44,16 +53,22 @@
   --accent-soft: rgba(168, 85, 247, 0.18);
   --accent-border: rgba(168, 85, 247, 0.42);
   --ring-focus: rgba(168, 85, 247, 0.7);
+  --mod-today: #A855F7;
+  --mod-shopping: #C084FC;
+  --mod-home: #E879F9;
+  --mod-finance: #F0ABFC;
+  --mod-plan: #818CF8;
 }
 
 /* Theme 3: Zielono-ciemny */
 [data-theme="emerald-dark"] {
   --bg-canvas: #08130E;
+  --bg-surface: #0C1A13;
   --bg-card: #11221A;
   --bg-elevated: #172E23;
   --bg-glass: rgba(8, 19, 14, 0.84);
   --bg-nav: rgba(14, 30, 22, 0.92);
-  --border-subtle: rgba(255, 255, 255, 0.1);
+  --border-subtle: rgba(52, 211, 153, 0.15);
   --border-strong: rgba(16, 185, 129, 0.3);
   --text-primary: #ECFDF5;
   --text-secondary: #9AC1B0;
@@ -64,6 +79,11 @@
   --accent-soft: rgba(16, 185, 129, 0.18);
   --accent-border: rgba(16, 185, 129, 0.42);
   --ring-focus: rgba(16, 185, 129, 0.7);
+  --mod-today: #10B981;
+  --mod-shopping: #34D399;
+  --mod-home: #A3E635;
+  --mod-finance: #2DD4BF;
+  --mod-plan: #6EE7B7;
 }
 
 html,
@@ -73,16 +93,25 @@ body {
   font-family: var(--font-sans);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
+  -webkit-tap-highlight-color: transparent;
   letter-spacing: 0.005em;
-  overflow-x: hidden;
+  overflow-x: clip;
   transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1), color 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* Ensure >= 16px on form fields to prevent iOS Safari auto-zoom */
+/* Guarantee >= 16px on mobile form controls to strictly prevent iOS Safari auto-zoom */
 input,
 select,
 textarea {
   font-size: 16px;
+}
+
+@media (max-width: 768px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
 }
 
 .tabular-nums {
@@ -95,6 +124,15 @@ textarea {
 
 .safe-top {
   padding-top: env(safe-area-inset-top, 0px);
+}
+
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
 }
 
 /* Subtle scrollbar for dark theme */

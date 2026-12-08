@@ -2,6 +2,7 @@ import React from 'react';
 import { BottomNav } from './BottomNav';
 import { Sidebar } from './Sidebar';
 import { TopHeader } from './TopHeader';
+import { OfflineBanner } from '../common/OfflineBanner';
 import type { NavTabId, UserProfile } from '../../types/synclife';
 
 interface AppShellProps {
@@ -12,8 +13,10 @@ interface AppShellProps {
   petName: string;
   partners: UserProfile[];
   unreadNotifications: number;
+  demoMode?: boolean;
   onOpenNotifications: () => void;
   onOpenSettings: () => void;
+  onOpenScanner?: () => void;
   children: React.ReactNode;
 }
 
@@ -25,8 +28,10 @@ export function AppShell({
   petName,
   partners,
   unreadNotifications,
+  demoMode = false,
   onOpenNotifications,
   onOpenSettings,
+  onOpenScanner,
   children,
 }: AppShellProps) {
   return (
@@ -37,6 +42,7 @@ export function AppShell({
         householdName={householdName}
         petName={petName}
         partners={partners}
+        demoMode={demoMode}
         onOpenSettings={onOpenSettings}
       />
 
@@ -47,7 +53,10 @@ export function AppShell({
           unreadCount={unreadNotifications}
           onOpenNotifications={onOpenNotifications}
           onOpenSettings={onOpenSettings}
+          onOpenScanner={onOpenScanner}
         />
+
+        <OfflineBanner />
 
         <main className="mx-auto w-full max-w-5xl flex-1 px-4 pb-28 pt-5 sm:px-6 lg:px-8 lg:pb-12 lg:pt-7">
           {children}

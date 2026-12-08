@@ -16,8 +16,8 @@ export interface ThemeOption {
 export const THEME_OPTIONS: ThemeOption[] = [
   {
     id: 'apple-dark',
-    name: 'Ciemny (Apple Dark)',
-    description: 'Głęboka czerń, czyste karty i chłodny akcent',
+    name: 'Apple Dark (Obsidian)',
+    description: 'Głęboka czerń, czyste karty i subtelne akcenty modułów',
     bgHex: '#0A0A0C',
     cardHex: '#141418',
     accentHex: '#60A5FA',

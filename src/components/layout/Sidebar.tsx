@@ -9,6 +9,7 @@ interface SidebarProps {
   householdName: string;
   petName: string;
   partners: UserProfile[];
+  demoMode?: boolean;
   onOpenSettings: () => void;
 }
 
@@ -18,6 +19,7 @@ export function Sidebar({
   householdName,
   petName,
   partners,
+  demoMode = false,
   onOpenSettings,
 }: SidebarProps) {
   return (
@@ -75,7 +77,11 @@ export function Sidebar({
           </p>
           <div className="mt-3 flex items-center gap-2 text-xs text-[var(--text-muted)]">
             <Cat className="h-3.5 w-3.5 text-[var(--accent)]" />
-            <span>Tryb lokalny (szablon UI)</span>
+            <span>
+              {demoMode
+                ? 'Tryb Demo (lokalny)'
+                : `Firestore na żywo (${partners.length}/2)`}
+            </span>
           </div>
         </div>
 
