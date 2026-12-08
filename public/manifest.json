@@ -1,0 +1,18 @@
+{
+  "name": "SyncLife",
+  "short_name": "SyncLife",
+  "description": "Nowoczesna aplikacja domowa dla pary — zakupy, dom, kot, finanse i plan.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0A0A0C",
+  "theme_color": "#0A0A0C",
+  "lang": "pl",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

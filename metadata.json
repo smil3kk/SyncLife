@@ -1,0 +1,6 @@
+{
+  "name": "SyncLife",
+  "description": "Nowoczesna aplikacja domowa dla pary mieszkającej razem — zakupy, opieka nad kotem, finanse i wspólny plan dnia.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
