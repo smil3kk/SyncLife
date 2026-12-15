@@ -544,7 +544,7 @@ export function SyncPetView({
                         : 'border-[var(--border-strong)] text-transparent'
                     }`}
                   >
-                    <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                    <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
                   </span>
                 </div>
 

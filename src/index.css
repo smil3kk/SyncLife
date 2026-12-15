@@ -5,98 +5,147 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
 }
 
-/* Theme 1 (Default): Ciemny (Apple Dark) */
+/* ========================================================================= */
+/* Theme 1 (Default): Obsidian Dark Mode                                     */
+/* ========================================================================= */
 :root,
 [data-theme="apple-dark"] {
-  --bg-canvas: #0A0A0C;
-  --bg-surface: #101014;
-  --bg-card: #141418;
-  --bg-elevated: #1C1C22;
-  --bg-glass: rgba(10, 10, 12, 0.84);
-  --bg-nav: rgba(16, 16, 20, 0.9);
-  --border-subtle: rgba(255, 255, 255, 0.1);
-  --border-strong: rgba(255, 255, 255, 0.18);
-  --text-primary: #F8FAFC;
-  --text-secondary: #94A3B8;
-  --text-muted: #64748B;
-  --accent: #60A5FA;
-  --accent-solid: #F8FAFC;
-  --accent-solid-text: #0A0A0C;
-  --accent-soft: rgba(96, 165, 250, 0.15);
-  --accent-border: rgba(96, 165, 250, 0.34);
-  --ring-focus: rgba(96, 165, 250, 0.65);
+  --bg-canvas: #09090B;
+  --bg-surface: #0E0E13;
+  --bg-card: #121217;
+  --bg-elevated: #1A1A22;
+  --bg-glass: rgba(18, 18, 23, 0.75);
+  --bg-nav: rgba(18, 18, 23, 0.78);
+  --bg-modal: rgba(18, 18, 23, 0.88);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text-primary: #F4F4F5;
+  --text-secondary: #A1A1AA;
+  --text-muted: #71717A;
+  --accent: #818CF8;
+  --accent-solid: #6366F1;
+  --accent-solid-text: #FFFFFF;
+  --accent-soft: rgba(99, 102, 241, 0.13);
+  --accent-border: rgba(129, 140, 248, 0.28);
+  --ring-focus: rgba(129, 140, 248, 0.55);
   --radius-card: 1rem;
-  /* Subtelne akcenty modułów (Dziś / Zakupy / Dom i Kot / Finanse / Plan) */
-  --mod-today: #60A5FA;
+  --shadow-glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.32), inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
+  --shadow-overlay: 0 24px 64px -16px rgba(0, 0, 0, 0.78), inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+  /* Restrained semantic module accents */
+  --mod-today: #818CF8;
   --mod-shopping: #34D399;
   --mod-home: #FBBF24;
-  --mod-finance: #F472B6;
-  --mod-plan: #A78BFA;
-}
-
-/* Theme 2: Fioletowo-ciemny */
-[data-theme="violet-dark"] {
-  --bg-canvas: #0E0A1A;
-  --bg-surface: #140F24;
-  --bg-card: #1A132B;
-  --bg-elevated: #231A3A;
-  --bg-glass: rgba(14, 10, 26, 0.84);
-  --bg-nav: rgba(22, 15, 38, 0.92);
-  --border-subtle: rgba(192, 132, 252, 0.15);
-  --border-strong: rgba(168, 85, 247, 0.3);
-  --text-primary: #FAF5FF;
-  --text-secondary: #B7A9CE;
-  --text-muted: #7F6E9C;
-  --accent: #A855F7;
-  --accent-solid: #A855F7;
-  --accent-solid-text: #FFFFFF;
-  --accent-soft: rgba(168, 85, 247, 0.18);
-  --accent-border: rgba(168, 85, 247, 0.42);
-  --ring-focus: rgba(168, 85, 247, 0.7);
-  --mod-today: #A855F7;
-  --mod-shopping: #C084FC;
-  --mod-home: #E879F9;
-  --mod-finance: #F0ABFC;
+  --mod-finance: #F43F5E;
   --mod-plan: #818CF8;
 }
 
-/* Theme 3: Zielono-ciemny */
-[data-theme="emerald-dark"] {
-  --bg-canvas: #08130E;
-  --bg-surface: #0C1A13;
-  --bg-card: #11221A;
-  --bg-elevated: #172E23;
-  --bg-glass: rgba(8, 19, 14, 0.84);
-  --bg-nav: rgba(14, 30, 22, 0.92);
-  --border-subtle: rgba(52, 211, 153, 0.15);
-  --border-strong: rgba(16, 185, 129, 0.3);
-  --text-primary: #ECFDF5;
-  --text-secondary: #9AC1B0;
-  --text-muted: #5F8A77;
-  --accent: #10B981;
-  --accent-solid: #10B981;
-  --accent-solid-text: #04130D;
-  --accent-soft: rgba(16, 185, 129, 0.18);
-  --accent-border: rgba(16, 185, 129, 0.42);
-  --ring-focus: rgba(16, 185, 129, 0.7);
-  --mod-today: #10B981;
+/* ========================================================================= */
+/* Theme 2: Obsidian Violet                                                  */
+/* ========================================================================= */
+[data-theme="violet-dark"] {
+  --bg-canvas: #0A0810;
+  --bg-surface: #100D18;
+  --bg-card: #14101E;
+  --bg-elevated: #1C172A;
+  --bg-glass: rgba(20, 16, 30, 0.76);
+  --bg-nav: rgba(20, 16, 30, 0.8);
+  --bg-modal: rgba(20, 16, 30, 0.88);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(196, 181, 253, 0.2);
+  --text-primary: #F4F4F5;
+  --text-secondary: #A8A0B8;
+  --text-muted: #766D8A;
+  --accent: #A78BFA;
+  --accent-solid: #7C3AED;
+  --accent-solid-text: #FFFFFF;
+  --accent-soft: rgba(139, 92, 246, 0.14);
+  --accent-border: rgba(167, 139, 250, 0.3);
+  --ring-focus: rgba(167, 139, 250, 0.55);
+  --shadow-glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
+  --shadow-overlay: 0 24px 64px -16px rgba(0, 0, 0, 0.82), inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+  --mod-today: #A78BFA;
   --mod-shopping: #34D399;
-  --mod-home: #A3E635;
-  --mod-finance: #2DD4BF;
-  --mod-plan: #6EE7B7;
+  --mod-home: #FBBF24;
+  --mod-finance: #FB7185;
+  --mod-plan: #818CF8;
 }
 
-html,
-body {
-  background-color: var(--bg-canvas);
-  color: var(--text-primary);
-  font-family: var(--font-sans);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-tap-highlight-color: transparent;
-  letter-spacing: 0.005em;
-  overflow-x: clip;
-  transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1), color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+/* ========================================================================= */
+/* Theme 3: Obsidian Emerald                                                 */
+/* ========================================================================= */
+[data-theme="emerald-dark"] {
+  --bg-canvas: #070C0A;
+  --bg-surface: #0C1310;
+  --bg-card: #101915;
+  --bg-elevated: #17231E;
+  --bg-glass: rgba(16, 25, 21, 0.76);
+  --bg-nav: rgba(16, 25, 21, 0.8);
+  --bg-modal: rgba(16, 25, 21, 0.88);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(110, 231, 183, 0.2);
+  --text-primary: #F4F4F5;
+  --text-secondary: #98AAA2;
+  --text-muted: #647970;
+  --accent: #34D399;
+  --accent-solid: #10B981;
+  --accent-solid-text: #04130C;
+  --accent-soft: rgba(16, 185, 129, 0.14);
+  --accent-border: rgba(52, 211, 153, 0.28);
+  --ring-focus: rgba(52, 211, 153, 0.55);
+  --shadow-glass-highlight: inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.36), inset 0 1px 0 0 rgba(255, 255, 255, 0.04);
+  --shadow-overlay: 0 24px 64px -16px rgba(0, 0, 0, 0.82), inset 0 1px 0 0 rgba(255, 255, 255, 0.06);
+  --mod-today: #34D399;
+  --mod-shopping: #10B981;
+  --mod-home: #FBBF24;
+  --mod-finance: #FB7185;
+  --mod-plan: #38BDF8;
+}
+
+@layer base {
+  html,
+  body {
+    background-color: var(--bg-canvas);
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    color-scheme: dark;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-tap-highlight-color: transparent;
+    letter-spacing: -0.005em;
+    overflow-x: clip;
+    transition: background-color 200ms cubic-bezier(0.16, 1, 0.3, 1),
+      color 200ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* Enforce crisp, uniform 1.75 stroke weight across Lucide icons */
+  svg.lucide {
+    stroke-width: 1.75;
+  }
+
+  /* Tabular numerals by default on semantic numeric/time/mono elements */
+  time,
+  code,
+  kbd,
+  samp,
+  .font-mono,
+  input[type="number"],
+  input[type="date"],
+  input[type="time"] {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Subtle accessible focus ring on interactive controls */
+  button:focus-visible,
+  a:focus-visible,
+  input:focus-visible,
+  select:focus-visible,
+  textarea:focus-visible {
+    outline: none;
+    box-shadow: 0 0 0 2px var(--ring-focus);
+  }
 }
 
 /* Guarantee >= 16px on mobile form controls to strictly prevent iOS Safari auto-zoom */
@@ -112,6 +161,225 @@ textarea {
   textarea {
     font-size: 16px !important;
   }
+}
+
+/* ========================================================================= */
+/* Obsidian Surface & Glassmorphism Utilities                                */
+/* ========================================================================= */
+.obsidian-glass {
+  background-color: var(--bg-glass);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-glass-highlight);
+}
+
+.obsidian-nav-glass {
+  background-color: var(--bg-nav);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border-color: var(--border-subtle);
+  box-shadow: var(--shadow-glass-highlight);
+}
+
+.obsidian-modal {
+  background-color: var(--bg-modal);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-overlay);
+}
+
+.obsidian-card {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+}
+
+.obsidian-card-interactive {
+  background-color: var(--bg-card);
+  border: 1px solid var(--border-subtle);
+  box-shadow: var(--shadow-card);
+  transition: background-color 160ms cubic-bezier(0.16, 1, 0.3, 1),
+    border-color 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.obsidian-card-interactive:hover {
+  background-color: var(--bg-elevated);
+  border-color: var(--border-strong);
+}
+
+.obsidian-icon-box {
+  background-color: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+/* ========================================================================= */
+/* Interactive Desktop Cursor Spotlight (Zero React state, GPU opacity only) */
+/* ========================================================================= */
+.obsidian-spotlight {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .obsidian-spotlight::before,
+  .obsidian-spotlight::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  /* Subtle refined radial interior glow */
+  .obsidian-spotlight::before {
+    z-index: 0;
+    background: radial-gradient(
+      360px circle at var(--mouse-x, -999px) var(--mouse-y, -999px),
+      rgba(99, 102, 241, 0.12),
+      transparent 65%
+    );
+  }
+
+  /* Matching subtle 1px border illumination on hover */
+  .obsidian-spotlight::after {
+    z-index: 1;
+    padding: 1px;
+    background: radial-gradient(
+      280px circle at var(--mouse-x, -999px) var(--mouse-y, -999px),
+      rgba(129, 140, 248, 0.36),
+      transparent 62%
+    );
+    -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    -webkit-mask-composite: xor;
+    mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+    mask-composite: exclude;
+  }
+
+  .obsidian-spotlight:hover::before,
+  .obsidian-spotlight:hover::after {
+    opacity: 1;
+  }
+}
+
+.obsidian-spotlight > * {
+  position: relative;
+  z-index: 2;
+}
+
+/* ========================================================================= */
+/* Obsidian Custom Range Sliders (FinTech What-If & Fair Split Controls)     */
+/* ========================================================================= */
+.obsidian-slider {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 100%;
+  height: 6px;
+  border-radius: 9999px;
+  background: linear-gradient(
+    to right,
+    var(--slider-fill, #818cf8) 0%,
+    var(--slider-fill, #818cf8) var(--slider-pct, 0%),
+    rgba(255, 255, 255, 0.1) var(--slider-pct, 0%),
+    rgba(255, 255, 255, 0.1) 100%
+  );
+  outline: none;
+  cursor: pointer;
+}
+
+.obsidian-slider::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #f4f4f5;
+  border: 2px solid var(--slider-fill, #818cf8);
+  box-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.5),
+    0 0 0 3px rgba(129, 140, 248, 0.16);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 140ms ease;
+}
+
+.obsidian-slider::-webkit-slider-thumb:hover {
+  transform: scale(1.08);
+  box-shadow:
+    0 2px 12px rgba(0, 0, 0, 0.55),
+    0 0 0 5px rgba(129, 140, 248, 0.24);
+}
+
+.obsidian-slider:focus-visible::-webkit-slider-thumb {
+  box-shadow:
+    0 0 0 3px #09090b,
+    0 0 0 5px var(--slider-fill, #818cf8);
+}
+
+.obsidian-slider::-moz-range-thumb {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #f4f4f5;
+  border: 2px solid var(--slider-fill, #818cf8);
+  box-shadow:
+    0 2px 10px rgba(0, 0, 0, 0.5),
+    0 0 0 3px rgba(129, 140, 248, 0.16);
+  transition: transform 140ms cubic-bezier(0.16, 1, 0.3, 1),
+    box-shadow 140ms ease;
+}
+
+.obsidian-slider::-moz-range-track {
+  height: 6px;
+  border-radius: 9999px;
+  background: transparent;
+}
+
+/* ========================================================================= */
+/* Obsidian Skeleton Loader Shimmer (#18181F, GPU-composited transform only) */
+/* ========================================================================= */
+@keyframes obsidian-shimmer {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(100%);
+  }
+}
+
+.obsidian-skeleton {
+  position: relative;
+  overflow: hidden;
+  background-color: #18181F;
+}
+
+.obsidian-skeleton::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  transform: translateX(-100%);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.045) 50%,
+    transparent 100%
+  );
+  animation: obsidian-shimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  will-change: transform;
+}
+
+/* Native-like tactile press micro-interaction for buttons (GPU-composited) */
+button:not(:disabled) {
+  transition-property: color, background-color, border-color, opacity, transform;
+  transition-duration: 140ms;
+  transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+button:not(:disabled):active {
+  transform: scale(0.98);
 }
 
 .tabular-nums {
@@ -135,7 +403,7 @@ textarea {
   display: none;
 }
 
-/* Subtle scrollbar for dark theme */
+/* Subtle scrollbar for Obsidian Dark Mode */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -146,10 +414,217 @@ textarea {
 }
 
 ::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.12);
   border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.24);
+  background: rgba(255, 255, 255, 0.22);
 }
+
+/* Respect OS reduced-motion accessibility settings */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .obsidian-skeleton::after {
+    animation: none !important;
+    display: none;
+  }
+
+  button:not(:disabled):active {
+    transform: none !important;
+  }
+}
+
+/* ========================================================================= */
+/* Print / Save-as-PDF Monthly Report (Hidden on Screen, Light Ink-Friendly) */
+/* ========================================================================= */
+.synclife-print-sheet {
+  display: none;
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+
+  html,
+  body {
+    background: #ffffff !important;
+    color: #111827 !important;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  /* Hide all interactive UI, nav bars, toasts, and modals; render ONLY the report sheet */
+  body > *:not(.synclife-print-sheet) {
+    display: none !important;
+  }
+
+  .synclife-print-sheet {
+    display: block !important;
+    width: 100%;
+    color: #111827;
+    background: #ffffff;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+    font-size: 11pt;
+    line-height: 1.45;
+  }
+
+  .synclife-print-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-bottom: 2px solid #111827;
+    padding-bottom: 10px;
+    margin-bottom: 18px;
+  }
+
+  .synclife-print-brand {
+    font-size: 9pt;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #4f46e5;
+    margin: 0 0 4px 0;
+  }
+
+  .synclife-print-title {
+    font-size: 18pt;
+    font-weight: 700;
+    color: #111827;
+    margin: 0;
+  }
+
+  .synclife-print-meta {
+    text-align: right;
+    font-size: 9pt;
+    color: #4b5563;
+  }
+
+  .synclife-print-meta p {
+    margin: 2px 0;
+  }
+
+  .synclife-print-section {
+    margin-bottom: 18px;
+    page-break-inside: avoid;
+  }
+
+  .synclife-print-section h2 {
+    font-size: 12pt;
+    font-weight: 700;
+    color: #111827;
+    margin: 0 0 10px 0;
+    border-bottom: 1px solid #e5e7eb;
+    padding-bottom: 4px;
+  }
+
+  .synclife-print-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 10px;
+  }
+
+  .synclife-print-kpi {
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    padding: 8px 10px;
+    background: #f9fafb;
+  }
+
+  .synclife-print-kpi span {
+    display: block;
+    font-size: 8.5pt;
+    color: #4b5563;
+    margin-bottom: 4px;
+  }
+
+  .synclife-print-kpi strong {
+    font-size: 13pt;
+    font-weight: 700;
+    color: #111827;
+  }
+
+  .synclife-print-verdict {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    border: 1px solid #c7d2fe;
+    background: #eef2ff;
+    border-radius: 8px;
+    padding: 10px 12px;
+    font-size: 10pt;
+  }
+
+  .synclife-print-verdict strong {
+    font-size: 11.5pt;
+    color: #312e81;
+  }
+
+  .synclife-print-note {
+    font-size: 9.5pt;
+    color: #374151;
+    margin: 6px 0;
+  }
+
+  .synclife-print-table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 9.5pt;
+  }
+
+  .synclife-print-table th,
+  .synclife-print-table td {
+    border-bottom: 1px solid #e5e7eb;
+    padding: 6px 8px;
+    text-align: left;
+  }
+
+  .synclife-print-table th {
+    background: #f3f4f6;
+    font-weight: 600;
+    color: #374151;
+  }
+
+  .synclife-print-table th.num,
+  .synclife-print-table td.num {
+    text-align: right;
+  }
+
+  .synclife-print-headline {
+    font-weight: 600;
+    color: #111827;
+    margin: 0 0 8px 0;
+  }
+
+  .synclife-print-tips {
+    margin: 0 0 8px 18px;
+    padding: 0;
+  }
+
+  .synclife-print-tips li {
+    margin-bottom: 5px;
+    font-size: 9.5pt;
+    color: #1f2937;
+  }
+
+  .synclife-print-footer {
+    margin-top: 22px;
+    padding-top: 8px;
+    border-top: 1px solid #e5e7eb;
+    font-size: 8.5pt;
+    color: #6b7280;
+    text-align: center;
+  }
+}
+

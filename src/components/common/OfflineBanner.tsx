@@ -30,10 +30,10 @@ export function OfflineBanner() {
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
           transition={{ duration: 0.18 }}
-          className="border-b border-amber-400/25 bg-amber-500/12 px-4 py-2 text-center text-xs font-medium text-amber-200"
+          className="border-b border-amber-500/20 bg-amber-500/10 px-4 py-2 text-center text-xs font-medium text-amber-200 backdrop-blur-md"
         >
           <div className="mx-auto flex max-w-5xl items-center justify-center gap-2">
-            <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-300" />
+            <WifiOff className="h-4 w-4 shrink-0 text-amber-400" strokeWidth={1.75} />
             <span>Tryb offline – zmiany zapiszą się po powrocie sieci</span>
           </div>
         </motion.div>

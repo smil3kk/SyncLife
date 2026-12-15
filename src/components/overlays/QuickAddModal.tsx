@@ -238,7 +238,7 @@ export function QuickAddModal({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 28 }}
             transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 max-h-[88vh] w-full max-w-md overflow-y-auto rounded-t-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-5 shadow-2xl sm:rounded-3xl safe-bottom"
+            className="obsidian-modal relative z-10 max-h-[88vh] w-full max-w-md overflow-y-auto rounded-t-3xl p-5 sm:rounded-2xl safe-bottom"
           >
             {/* Mobile grabber handle */}
             <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/15 sm:hidden" />
@@ -253,14 +253,14 @@ export function QuickAddModal({
                       setError('');
                     }}
                     aria-label="Wróć do skrótów"
-                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-white/[0.05] hover:text-[var(--text-primary)]"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
                   >
-                    <ArrowLeft className="h-4 w-4" />
+                    <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
                   </button>
                 )}
                 <h2
                   id="quick-add-title"
-                  className="truncate text-base font-semibold text-[var(--text-primary)]"
+                  className="truncate text-base font-semibold tracking-tight text-[var(--text-primary)]"
                 >
                   {titleByMode[mode]}
                 </h2>
@@ -269,9 +269,9 @@ export function QuickAddModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Zamknij panel szybkich akcji"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -296,10 +296,10 @@ export function QuickAddModal({
                       setMode(id);
                       setError('');
                     }}
-                    className="flex min-h-[58px] w-full items-center gap-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-4 py-3 text-left transition-colors hover:border-[var(--accent-border)] hover:bg-[var(--bg-elevated)]/80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+                    className="flex min-h-[58px] w-full items-center gap-3.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-4 py-3 text-left transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
                   >
-                    <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
-                      <Icon className="h-5 w-5" />
+                    <span className="obsidian-icon-box flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--accent)]">
+                      <Icon className="h-5 w-5" strokeWidth={1.75} />
                     </span>
                     <div className="min-w-0">
                       <p className="text-sm font-semibold text-[var(--text-primary)]">

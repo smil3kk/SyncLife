@@ -18,6 +18,7 @@ import {
   hasExplicitEnvFirebaseConfig,
 } from '../lib/firebase';
 import { Watermark } from '../components/common/Watermark';
+import { DashboardSkeleton } from '../components/common/ViewSkeleton';
 
 interface OnboardingPageProps {
   user: User | null;
@@ -75,18 +76,27 @@ export function OnboardingPage({
   const [submittingMode, setSubmittingMode] = useState<'create' | 'join' | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
-  // Loading splash screen
+  // Loading skeleton screen matching dashboard geometry (zero CLS, no generic spinner)
   if (authLoading || (user && householdLoading)) {
     return (
-      <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] px-4 text-[var(--text-primary)]">
-        <div className="flex flex-1 flex-col items-center justify-center">
-          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]">
-            <span className="text-xl font-bold text-[var(--accent)]">S</span>
+      <div className="flex min-h-screen flex-col bg-[var(--bg-canvas)] text-[var(--text-primary)]">
+        <div className="obsidian-glass sticky top-0 z-20 flex h-14 items-center border-b px-4 safe-top sm:px-6">
+          <div className="mx-auto flex w-full max-w-5xl items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--accent-border)] bg-[var(--accent-soft)]">
+                <span className="text-sm font-bold text-[var(--accent)]">S</span>
+              </div>
+              <span className="text-sm font-semibold tracking-tight text-[var(--text-primary)]">
+                SyncLife
+              </span>
+            </div>
+            <span className="text-xs text-[var(--text-muted)]">
+              Synchronizacja z Firestore...
+            </span>
           </div>
-          <Loader2 className="h-7 w-7 animate-spin text-[var(--accent)]" />
-          <p className="mt-3 text-sm text-[var(--text-secondary)]">
-            Łączenie z SyncLife i bazą Firestore...
-          </p>
+        </div>
+        <div className="mx-auto w-full max-w-5xl flex-1 px-4 py-5 sm:px-6 lg:px-8">
+          <DashboardSkeleton label="Łączenie z SyncLife i bazą Firestore..." />
         </div>
         <Watermark className="pb-[calc(1.5rem+env(safe-area-inset-bottom))]" />
       </div>
@@ -101,10 +111,10 @@ export function OnboardingPage({
           initial={{ opacity: 0, y: 16 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.22, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full max-w-md rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-6 shadow-2xl sm:p-8"
+          className="obsidian-modal w-full max-w-md rounded-2xl p-6 sm:p-8"
         >
           <div className="flex items-center gap-3">
-            <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)]">
+            <div className="obsidian-icon-box flex h-11 w-11 items-center justify-center rounded-xl border-[var(--accent-border)] bg-[var(--accent-soft)]">
               <span className="text-lg font-bold text-[var(--accent)]">S</span>
             </div>
             <div>

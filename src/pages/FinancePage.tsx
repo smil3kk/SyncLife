@@ -1,9 +1,12 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 import type {
+  Chore,
   Expense,
   SavingsGoal,
   SharedNote,
+  SharedTodo,
+  ShoppingItem,
   UserProfile,
   VaultDocument,
   WishlistItem,
@@ -16,15 +19,23 @@ import type {
 } from '../services/syncLifeFirestore';
 import { BudgetView } from '../components/finance/BudgetView';
 import { VaultNotesView } from '../components/finance/VaultNotesView';
+import { HouseholdAnalyticsPanel } from '../components/analytics/HouseholdAnalyticsPanel';
+import { ActivityHeatmapCard } from '../components/analytics/ActivityHeatmapCard';
+import { CoupleFairSplitReport } from '../components/finance/CoupleFairSplitReport';
+import { ErrorBoundary } from '../components/common/ErrorBoundary';
 
-type FinanceSubTab = 'budget' | 'vault';
+type FinanceSubTab = 'budget' | 'analytics' | 'vault';
 
 interface FinancePageProps {
+  householdName?: string;
   expenses: Expense[];
   weeklyBudgetLimit: number;
   onUpdateWeeklyBudget: (limitPln: number) => void | Promise<void>;
   partners: UserProfile[];
   currentUserId: string;
+  chores?: Chore[];
+  todos?: SharedTodo[];
+  shoppingItems?: ShoppingItem[];
   onToggleBillPaid: (id: string) => void | Promise<void>;
   onAddExpense: (
     payload: AddHouseholdExpensePayload & { paidByUid?: string }
@@ -62,11 +73,15 @@ interface FinancePageProps {
 }
 
 export function FinancePage({
+  householdName,
   expenses,
   weeklyBudgetLimit,
   onUpdateWeeklyBudget,
   partners,
   currentUserId,
+  chores = [],
+  todos = [],
+  shoppingItems = [],
   onToggleBillPaid,
   onAddExpense,
   onDeleteExpense,
@@ -92,15 +107,16 @@ export function FinancePage({
 
   return (
     <div className="space-y-6">
-      {/* Top 2-way Segmented Control */}
+      {/* Top 3-way Segmented Control */}
       <div
         role="tablist"
         aria-label="Sekcje finansów"
-        className="grid grid-cols-2 gap-1 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-1"
+        className="obsidian-card grid grid-cols-3 gap-1 rounded-2xl p-1"
       >
         {(
           [
-            { id: 'budget', label: 'Budżet i Rachunki' },
+            { id: 'budget', label: 'Budżet' },
+            { id: 'analytics', label: 'Analityka' },
             { id: 'vault', label: 'Teczka i Notatki' },
           ] as { id: FinanceSubTab; label: string }[]
         ).map((tab) => {
@@ -112,7 +128,7 @@ export function FinancePage({
               type="button"
               aria-selected={isActive}
               onClick={() => setSubTab(tab.id)}
-              className={`relative min-h-[42px] rounded-xl px-3 py-2 text-xs font-medium whitespace-nowrap transition-colors sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] ${
+              className={`relative min-h-[44px] rounded-xl px-2 py-2 text-xs font-medium whitespace-nowrap transition-colors sm:px-3 sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] ${
                 isActive
                   ? 'text-[var(--text-primary)]'
                   : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -122,7 +138,7 @@ export function FinancePage({
                 <motion.span
                   layoutId="finance-segmented-pill"
                   transition={{ type: 'spring', stiffness: 460, damping: 36 }}
-                  className="absolute inset-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)]"
+                  className="absolute inset-0 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] shadow-[inset_0_1px_0_0_rgba(255,255,255,0.06)]"
                 />
               )}
               <span className="relative z-10">{tab.label}</span>
@@ -154,7 +170,45 @@ export function FinancePage({
         />
       )}
 
-      {/* TAB 2: TECZKA I NOTATKI */}
+      {/* TAB 2: ANALITYKA + ROZLICZENIE MIESIĄCA & AI RAPORT */}
+      {subTab === 'analytics' && (
+        <div className="space-y-6">
+          <ErrorBoundary
+            variant="widget"
+            widgetName="Rozliczenie miesiąca i Raport AI"
+          >
+            <CoupleFairSplitReport
+              expenses={expenses}
+              partners={partners}
+              householdName={householdName}
+            />
+          </ErrorBoundary>
+
+          <ErrorBoundary variant="widget" widgetName="Analityka domu i finansów">
+            <HouseholdAnalyticsPanel
+              idPrefix="finance-analytics"
+              expenses={expenses}
+              weeklyBudgetLimit={weeklyBudgetLimit}
+              savingsGoals={savingsGoals}
+              chores={chores}
+              todos={todos}
+              shoppingItems={shoppingItems}
+              partners={partners}
+            />
+          </ErrorBoundary>
+
+          <ErrorBoundary variant="widget" widgetName="Mapa rytmu domu">
+            <ActivityHeatmapCard
+              expenses={expenses}
+              chores={chores}
+              todos={todos}
+              shoppingItems={shoppingItems}
+            />
+          </ErrorBoundary>
+        </div>
+      )}
+
+      {/* TAB 3: TECZKA I NOTATKI */}
       {subTab === 'vault' && (
         <VaultNotesView
           documents={documents}

@@ -34,6 +34,11 @@ import {
   getRecurringBillDueAlert,
   STUDENT_EXPENSE_PRESETS,
 } from '../../utils/financeHelpers';
+import { BudgetGoalsSkeleton } from '../common/ViewSkeleton';
+import { EmptyState } from '../common/EmptyState';
+import { ErrorBoundary } from '../common/ErrorBoundary';
+import { GoalSimulatorCard } from './GoalSimulatorCard';
+import { FairSplitSettlementCard } from './FairSplitSettlementCard';
 
 interface BudgetViewProps {
   expenses: Expense[];
@@ -428,8 +433,12 @@ export function BudgetView({
           </div>
 
           {settledToast && (
-            <p role="status" className="text-xs font-medium text-emerald-300">
-              ✓ {settledToast}
+            <p
+              role="status"
+              className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-300"
+            >
+              <Check className="h-4 w-4 shrink-0 text-emerald-400" strokeWidth={1.75} />
+              <span>{settledToast}</span>
             </p>
           )}
 
@@ -701,7 +710,7 @@ export function BudgetView({
                               : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-transparent'
                           }`}
                         >
-                          <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                          <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </span>
                         <div className="min-w-0">
                           <div className="flex flex-wrap items-center gap-1.5">
@@ -754,48 +763,67 @@ export function BudgetView({
             Ostatnie wydatki ({recentEveryday.length})
           </h3>
           {recentEveryday.length === 0 ? (
-            <p className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-4 text-center text-xs text-[var(--text-secondary)]">
-              Brak zapisanych wydatków bieżących.
-            </p>
+            <EmptyState
+              icon={Receipt}
+              tone="indigo"
+              compact
+              title="Brak zapisanych wydatków bieżących"
+              description="Dodaj pierwszy wydatek, aby na żywo śledzić tygodniowy budżet i wspólne rozliczenia."
+              action={{
+                label: 'Dodaj pierwszy wydatek',
+                icon: Plus,
+                onClick: () => {
+                  const input = document.getElementById('fin-exp-title');
+                  input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  input?.focus();
+                },
+              }}
+            />
           ) : (
             <ul className="max-h-[340px] divide-y divide-[var(--border-subtle)] overflow-y-auto pr-0.5">
-              {recentEveryday.map((item) => (
-                <li
-                  key={item.id}
-                  className="flex min-h-[54px] items-center justify-between gap-2 py-2.5"
-                >
-                  <div className="min-w-0">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <p className="truncate text-sm font-medium text-[var(--text-primary)]">
-                        {item.title}
+              <AnimatePresence initial={false}>
+                {recentEveryday.map((item) => (
+                  <motion.li
+                    key={item.id}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, scale: 0.98 }}
+                    transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                    className="flex min-h-[54px] items-center justify-between gap-2 py-2.5"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                          {item.title}
+                        </p>
+                        {item.settled && !item.isSettlement && (
+                          <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
+                            Rozliczone
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-[var(--text-secondary)]">
+                        {item.category} · {getPartnerName(item.paidById)}
+                        {item.paidById === currentUserId ? ' (Ty)' : ''} · {item.date}
                       </p>
-                      {item.settled && !item.isSettlement && (
-                        <span className="rounded-md bg-emerald-500/15 px-1.5 py-0.5 text-[10px] font-medium text-emerald-300">
-                          Rozliczone
-                        </span>
-                      )}
                     </div>
-                    <p className="text-xs text-[var(--text-secondary)]">
-                      {item.category} · {getPartnerName(item.paidById)}
-                      {item.paidById === currentUserId ? ' (Ty)' : ''} · {item.date}
-                    </p>
-                  </div>
 
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <span className="font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
-                      {formatPln(item.amount)}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteExpense(item.id)}
-                      aria-label={`Usuń wydatek ${item.title}`}
-                      className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-rose-500/10 hover:text-rose-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </li>
-              ))}
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <span className="font-mono text-sm font-semibold text-[var(--text-primary)] tabular-nums">
+                        {formatPln(item.amount)}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteExpense(item.id)}
+                        aria-label={`Usuń wydatek ${item.title}`}
+                        className="flex h-11 w-11 sm:h-8 sm:w-8 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-rose-500/10 hover:text-rose-400"
+                      >
+                        <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" strokeWidth={1.75} />
+                      </button>
+                    </div>
+                  </motion.li>
+                ))}
+              </AnimatePresence>
             </ul>
           )}
         </section>
@@ -817,7 +845,7 @@ export function BudgetView({
             <button
               type="button"
               onClick={() => setShowAddGoal((v) => !v)}
-              className="inline-flex min-h-[34px] items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1 text-xs font-medium text-[var(--text-primary)]"
+              className="inline-flex min-h-[44px] sm:min-h-[34px] items-center gap-1 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-elevated)] px-3 py-1 text-xs font-medium text-[var(--text-primary)]"
             >
               <Plus className="h-3 w-3 text-[var(--accent)]" />
               <span>Nowa skarbonka</span>
@@ -876,22 +904,38 @@ export function BudgetView({
             </form>
           )}
 
-          <div className="space-y-3">
-            {savingsGoals.map((goal) => {
-              const effectiveTarget =
-                goal.syncWithWishlistUrgent && urgentWishlistTotal > 0
-                  ? urgentWishlistTotal
-                  : goal.targetAmount;
-              const pct = Math.min(
-                100,
-                Math.round((goal.currentAmount / Math.max(1, effectiveTarget)) * 100)
-              );
+          {!savingsGoalsLoaded ? (
+            <BudgetGoalsSkeleton />
+          ) : savingsGoals.length === 0 ? (
+            <EmptyState
+              icon={PiggyBank}
+              tone="emerald"
+              compact
+              title="Brak wspólnych celów oszczędnościowych"
+              description="Załóż pierwszą skarbonkę na mieszkanie, wyjazd lub poduszkę finansową."
+              action={{
+                label: 'Utwórz pierwszy cel',
+                icon: Plus,
+                onClick: () => setShowAddGoal(true),
+              }}
+            />
+          ) : (
+            <div className="space-y-3">
+              {savingsGoals.map((goal) => {
+                const effectiveTarget =
+                  goal.syncWithWishlistUrgent && urgentWishlistTotal > 0
+                    ? urgentWishlistTotal
+                    : goal.targetAmount;
+                const pct = Math.min(
+                  100,
+                  Math.round((goal.currentAmount / Math.max(1, effectiveTarget)) * 100)
+                );
 
-              return (
-                <article
-                  key={goal.id}
-                  className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5 space-y-2.5"
-                >
+                return (
+                  <article
+                    key={goal.id}
+                    className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 p-3.5 space-y-2.5"
+                  >
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
                       <div className="flex flex-wrap items-center gap-1.5">
@@ -901,7 +945,7 @@ export function BudgetView({
                         {goal.syncWithWishlistUrgent && (
                           <span className="inline-flex items-center gap-0.5 rounded-md bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
                             <Link2 className="h-2.5 w-2.5" />
-                            Auto z Wishlisty
+                            Auto z listy mieszkaniowej
                           </span>
                         )}
                       </div>
@@ -962,10 +1006,11 @@ export function BudgetView({
                       +100 zł
                     </button>
                   </div>
-                </article>
-              );
-            })}
-          </div>
+                  </article>
+                );
+              })}
+            </div>
+          )}
         </section>
 
         {/* Monthly Category Breakdown Chart (5 cols) */}
@@ -978,9 +1023,13 @@ export function BudgetView({
           </div>
 
           {categoryBreakdown.length === 0 ? (
-            <p className="rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/50 p-5 text-center text-xs text-[var(--text-secondary)]">
-              Brak wydatków w tym miesiącu do podsumowania.
-            </p>
+            <EmptyState
+              icon={BarChart3}
+              tone="neutral"
+              compact
+              title="Brak wydatków w tym miesiącu"
+              description="Podział według kategorii pojawi się automatycznie po dodaniu pierwszego wydatku."
+            />
           ) : (
             <div className="space-y-3">
               {categoryBreakdown.map((entry) => (
@@ -1006,6 +1055,37 @@ export function BudgetView({
             </div>
           )}
         </section>
+      </div>
+
+      {/* ================================================================= */}
+      {/* 6. READ-ONLY FINTECH TOOLS: GOAL SIMULATOR & LIVE FAIR SPLIT      */}
+      {/* ================================================================= */}
+      <div className="grid gap-4 lg:grid-cols-12">
+        <div className="lg:col-span-7">
+          <ErrorBoundary
+            variant="widget"
+            widgetName="Symulator celów — Co jeśli?"
+          >
+            <GoalSimulatorCard
+              expenses={expenses}
+              weeklyBudgetLimit={weeklyBudgetLimit}
+              savingsGoals={savingsGoals}
+              urgentWishlistTotal={urgentWishlistTotal}
+            />
+          </ErrorBoundary>
+        </div>
+
+        <div className="lg:col-span-5">
+          <ErrorBoundary
+            variant="widget"
+            widgetName="Rozliczenie miesiąca — Fair Split"
+          >
+            <FairSplitSettlementCard
+              expenses={expenses}
+              partners={partners}
+            />
+          </ErrorBoundary>
+        </div>
       </div>
     </div>
   );

@@ -140,6 +140,8 @@ export interface ShoppingItem {
   storeHint?: string;
   promoPrice?: number | null;
   nutrition?: PulseForgeQuickProductDraft;
+  createdAtIso?: string;
+  updatedAtIso?: string;
 }
 
 export type PantryZone = 'lodowka' | 'zamrazarka' | 'spizarnia' | 'inne';
@@ -352,6 +354,7 @@ export interface Expense {
   isPaid?: boolean;
   paidMonth?: string | null; // YYYY-MM
   dueDay?: number;
+  createdAtIso?: string;
 }
 
 export interface SavingsGoal {
@@ -523,6 +526,8 @@ export interface SharedTodo {
   dueDate?: string | null; // YYYY-MM-DD | null
   scope?: TodoScope;
   createdByUid?: string;
+  createdAtIso?: string;
+  updatedAtIso?: string;
 }
 
 export type StudyExamType =

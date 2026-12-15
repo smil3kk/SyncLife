@@ -18,8 +18,10 @@ import {
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useTheme } from '../../context/ThemeContext';
+import { useToast } from '../../context/ToastContext';
 import { Watermark } from '../common/Watermark';
 import type { UserProfile } from '../../types/synclife';
+import { GeminiApiKeySection } from '../ai/GeminiApiKeySection';
 import {
   disableWebPushForUser,
   enableWebPushForUser,
@@ -61,6 +63,7 @@ export function SettingsModal({
   onSignOut,
 }: SettingsModalProps) {
   const { theme, setTheme, themes } = useTheme();
+  const toast = useToast();
   const [copied, setCopied] = useState(false);
 
   // Nickname editor state
@@ -112,21 +115,23 @@ export function SettingsModal({
         await disableWebPushForUser(demoMode ? null : user?.uid ?? null);
         setPushEnabled(false);
         setPushSuccess('Wyłączono powiadomienia Push na tym urządzeniu.');
+        toast.info('Wyłączono powiadomienia Push');
       } else {
         const res = await enableWebPushForUser(demoMode ? null : user?.uid ?? null);
         setPushEnabled(true);
-        setPushSuccess(
-          res.savedToFirestore
-            ? 'Powiadomienia Push są aktywne i zapisane na Twoim koncie!'
-            : 'Powiadomienia Push włączone lokalnie (zaloguj się, aby zapisać token w chmurze).'
-        );
+        const msg = res.savedToFirestore
+          ? 'Powiadomienia Push są aktywne i zapisane na Twoim koncie!'
+          : 'Powiadomienia Push włączone lokalnie (zaloguj się, aby zapisać token w chmurze).';
+        setPushSuccess(msg);
+        toast.success('Włączono powiadomienia Push');
       }
     } catch (err) {
-      setPushError(
+      const msg =
         err instanceof Error
           ? err.message
-          : 'Nie udało się zmienić ustawień powiadomień Push.'
-      );
+          : 'Nie udało się zmienić ustawień powiadomień Push.';
+      setPushError(msg);
+      toast.error(msg);
     } finally {
       setPushLoading(false);
     }
@@ -146,8 +151,9 @@ export function SettingsModal({
   const handleCopyInvite = async () => {
     try {
       await navigator.clipboard.writeText(inviteCode);
+      toast.success('Skopiowano kod zaproszenia', inviteCode);
     } catch {
-      // Ignore clipboard failures in restricted environments
+      toast.info('Kod zaproszenia gotowy do przepisania', inviteCode);
     }
     setCopied(true);
     window.setTimeout(() => setCopied(false), 2000);
@@ -168,9 +174,10 @@ export function SettingsModal({
       setNicknameSaved(true);
       window.setTimeout(() => setNicknameSaved(false), 2400);
     } catch (err) {
-      setNicknameError(
-        err instanceof Error ? err.message : 'Nie udało się zapisać pseudonimu.'
-      );
+      const msg =
+        err instanceof Error ? err.message : 'Nie udało się zapisać pseudonimu.';
+      setNicknameError(msg);
+      toast.error(msg);
     } finally {
       setSavingNickname(false);
     }
@@ -185,10 +192,14 @@ export function SettingsModal({
       await onJoinHouseholdByCode(joinCode);
       setJoinCode('');
       setJoinSuccess('Połączono konta w jednym gospodarstwie domowym!');
+      toast.success('Połączono konta w jednym Wspólnym Domu!');
     } catch (err) {
-      setJoinError(
-        err instanceof Error ? err.message : 'Nie udało się dołączyć do gospodarstwa.'
-      );
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Nie udało się dołączyć do gospodarstwa.';
+      setJoinError(msg);
+      toast.error(msg);
     } finally {
       setJoining(false);
     }
@@ -199,11 +210,15 @@ export function SettingsModal({
     setLeaving(true);
     try {
       await onLeaveHousehold();
+      toast.info('Opuszczono gospodarstwo domowe');
       onClose();
     } catch (err) {
-      setJoinError(
-        err instanceof Error ? err.message : 'Nie udało się opuścić gospodarstwa.'
-      );
+      const msg =
+        err instanceof Error
+          ? err.message
+          : 'Nie udało się opuścić gospodarstwa.';
+      setJoinError(msg);
+      toast.error(msg);
     } finally {
       setLeaving(false);
     }
@@ -232,14 +247,14 @@ export function SettingsModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 18, scale: 0.98 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl sm:rounded-3xl"
+            className="obsidian-modal relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl"
           >
             {/* Header */}
             <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
               <div className="min-w-0">
                 <h2
                   id="settings-modal-title"
-                  className="text-base font-semibold text-[var(--text-primary)]"
+                  className="text-base font-semibold tracking-tight text-[var(--text-primary)]"
                 >
                   Ustawienia
                 </h2>
@@ -252,9 +267,9 @@ export function SettingsModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Zamknij ustawienia"
-                className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-white/[0.05] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -360,7 +375,7 @@ export function SettingsModal({
               >
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
-                    <Users className="h-4 w-4 text-[var(--accent)]" />
+                    <Users className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
                     <h3
                       id="invite-code-title"
                       className="text-sm font-semibold text-[var(--text-primary)]"
@@ -368,7 +383,7 @@ export function SettingsModal({
                       Wspólny Dom i partner
                     </h3>
                   </div>
-                  <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent)]">
+                  <span className="rounded-full bg-[var(--accent-soft)] px-2.5 py-0.5 font-mono text-[11px] font-semibold text-[var(--accent)] tabular-nums">
                     {partners.length}/2 konta
                   </span>
                 </div>
@@ -514,6 +529,11 @@ export function SettingsModal({
                 )}
               </section>
 
+              {/* Gemini AI BYOK API Key management */}
+              <section aria-labelledby="gemini-byok-section-title">
+                <GeminiApiKeySection />
+              </section>
+
               {/* Web Push Notifications (FCM) for Mobile PWA & Desktop */}
               <section
                 aria-labelledby="push-section-title"
@@ -616,7 +636,10 @@ export function SettingsModal({
                         type="button"
                         role="radio"
                         aria-checked={isSelected}
-                        onClick={() => setTheme(option.id)}
+                        onClick={() => {
+                          setTheme(option.id);
+                          toast.info(`Aktywowano motyw ${option.name}`);
+                        }}
                         className={`flex min-h-[64px] w-full items-center justify-between gap-3 rounded-2xl border p-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] ${
                           isSelected
                             ? 'border-[var(--accent-border)] bg-[var(--accent-soft)]'
@@ -657,7 +680,7 @@ export function SettingsModal({
                               : 'border-[var(--border-strong)] text-transparent'
                           }`}
                         >
-                          <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
+                          <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </span>
                       </button>
                     );

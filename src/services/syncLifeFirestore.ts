@@ -25,7 +25,13 @@ import {
   uploadBytes,
 } from 'firebase/storage';
 import { db, storage } from '../lib/firebase';
-import { compressImageForVision } from '../lib/gemini';
+import { compressImageForVision } from './aiService';
+import { toDateSafe, type DateInputLike } from '../utils/analyticsHelpers';
+
+function extractTimestampIso(raw: unknown): string | undefined {
+  const dt = toDateSafe(raw as DateInputLike);
+  return dt ? dt.toISOString() : undefined;
+}
 import type {
   AppNotification,
   AwayChecklistItem,
@@ -732,6 +738,8 @@ export function subscribeToShoppingItems(
             typeof data.promoPrice === 'number' && Number.isFinite(data.promoPrice)
               ? data.promoPrice
               : null,
+          createdAtIso: extractTimestampIso(data.createdAt),
+          updatedAtIso: extractTimestampIso(data.updatedAt),
         };
       });
       onData(items);
@@ -2035,6 +2043,8 @@ export function subscribeToTodoItems(
           : null,
       scope,
       createdByUid,
+      createdAtIso: extractTimestampIso(data.createdAt),
+      updatedAtIso: extractTimestampIso(data.updatedAt),
     };
   };
 
@@ -2720,6 +2730,7 @@ export function subscribeToExpenses(
           paidMonth,
           dueDay:
             typeof data.dueDay === 'number' ? data.dueDay : undefined,
+          createdAtIso: extractTimestampIso(data.createdAt),
         };
       });
 

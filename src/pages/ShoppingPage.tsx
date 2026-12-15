@@ -4,6 +4,7 @@ import {
   Bell,
   Check,
   CheckCircle2,
+  ChefHat,
   ChevronDown,
   ChevronUp,
   Flame,
@@ -13,6 +14,7 @@ import {
   ScanLine,
   ShoppingBag,
   ShoppingCart,
+  Sparkles,
   Store,
   Tag,
   Trash2,
@@ -45,6 +47,7 @@ import {
   formatPln,
   groupShoppingItems,
 } from '../utils/householdLogic';
+import { EmptyState } from '../components/common/EmptyState';
 import {
   estimatePulseForgeDraft,
   isFoodShoppingCategory,
@@ -69,6 +72,8 @@ export interface AddShoppingOptions {
   priority?: ShoppingPriority;
   isFood?: boolean;
   promoPrice?: number | null;
+  /** Suppresses per-item toast during bulk inserts (never written to Firestore) */
+  silentToast?: boolean;
 }
 
 interface ShoppingPageProps {
@@ -107,6 +112,7 @@ interface ShoppingPageProps {
     deal: PromoDealUpsertPayload
   ) => Promise<'updated' | 'added'>;
   onOpenScanner?: () => void;
+  onOpenMealPlanner?: () => void;
 }
 
 const SUB_TABS: { id: ShoppingSubTab; label: string }[] = [
@@ -141,6 +147,7 @@ export function ShoppingPage({
   remainingWeeklyBudgetPln,
   onAddPromoDealToList,
   onOpenScanner,
+  onOpenMealPlanner,
 }: ShoppingPageProps) {
   const [subTab, setSubTab] = useState<ShoppingSubTab>('list');
 
@@ -451,24 +458,40 @@ export function ShoppingPage({
             )}
           </AnimatePresence>
 
+          {/* Sleek Secondary AI Action Bar: AI Planer Posiłków + Skaner */}
+          {(onOpenMealPlanner || onOpenScanner) && (
+            <div className="flex flex-wrap items-center gap-2">
+              {onOpenMealPlanner && (
+                <button
+                  type="button"
+                  onClick={onOpenMealPlanner}
+                  className="inline-flex min-h-[44px] flex-1 sm:flex-initial items-center justify-center gap-2 rounded-xl border border-indigo-400/30 bg-indigo-500/[0.1] px-3.5 py-2 text-xs font-semibold text-[#F4F4F5] transition-colors hover:border-indigo-400/50 hover:bg-indigo-500/[0.16] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+                >
+                  <ChefHat className="h-4 w-4 text-indigo-300" strokeWidth={1.75} />
+                  <span>Zaplanuj posiłki z AI</span>
+                  <Sparkles className="h-3.5 w-3.5 text-indigo-300/80" strokeWidth={1.75} />
+                </button>
+              )}
+              {onOpenScanner && (
+                <button
+                  type="button"
+                  onClick={onOpenScanner}
+                  className="inline-flex min-h-[44px] items-center justify-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-2 text-xs font-medium text-[var(--text-secondary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+                >
+                  <ScanLine className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+                  <span>Skanuj kod / paragon</span>
+                </button>
+              )}
+            </div>
+          )}
+
           {/* 1-tap "Często kupowane" horizontal strip */}
           <section aria-label="Często kupowane">
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-[var(--text-secondary)]">
                 Często kupowane
               </span>
-              {onOpenScanner ? (
-                <button
-                  type="button"
-                  onClick={onOpenScanner}
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--accent)] hover:underline"
-                >
-                  <ScanLine className="h-3.5 w-3.5" />
-                  <span>Skanuj kod / paragon</span>
-                </button>
-              ) : (
-                <span className="text-[11px] text-[var(--text-muted)]">1 dotknięcie</span>
-              )}
+              <span className="text-[11px] text-[var(--text-muted)]">1 dotknięcie</span>
             </div>
             <div className="flex gap-2 overflow-x-auto pb-1 no-scrollbar">
               {FREQUENTLY_BOUGHT_PRESETS.map((preset) => (
@@ -739,17 +762,36 @@ export function ShoppingPage({
 
           {/* Active (Unchecked) Items Grouped by Store Section */}
           {groupedActive.length === 0 && inCartItems.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center">
-              <ShoppingBag className="mx-auto h-8 w-8 text-[var(--text-muted)]" />
-              <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">
-                {selectedStoreFilter === 'Wszystkie'
+            <EmptyState
+              icon={ShoppingBag}
+              tone={selectedStoreFilter === 'Wszystkie' ? 'indigo' : 'amber'}
+              title={
+                selectedStoreFilter === 'Wszystkie'
                   ? 'Wspólna lista zakupów jest pusta'
-                  : `Brak pozycji dla sklepu ${selectedStoreFilter}`}
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Dodaj produkty powyżej lub kliknij skrót z paska „Często kupowane”.
-              </p>
-            </div>
+                  : `Brak produktów dla sklepu ${selectedStoreFilter}`
+              }
+              description={
+                selectedStoreFilter === 'Wszystkie'
+                  ? 'Dodaj pierwszy produkt powyżej albo wybierz szybki skrót z paska „Często kupowane”.'
+                  : 'Wyczyść filtr sklepu, aby zobaczyć pozostałe produkty na liście, albo dopisz nowy produkt.'
+              }
+              action={
+                selectedStoreFilter === 'Wszystkie'
+                  ? {
+                      label: 'Dodaj produkt',
+                      icon: Plus,
+                      onClick: () => {
+                        const input = document.getElementById('shopping-item-name');
+                        input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                        input?.focus();
+                      },
+                    }
+                  : {
+                      label: 'Pokaż wszystkie sklepy',
+                      onClick: () => setSelectedStoreFilter('Wszystkie'),
+                    }
+              }
+            />
           ) : (
             <>
               {groupedActive.length > 0 && (
@@ -776,81 +818,90 @@ export function ShoppingPage({
                       </div>
 
                       <ul className="divide-y divide-[var(--border-subtle)]">
-                        {section.items.map((item) => {
-                          const isUrgent = item.priority === 'Pilne na dziś';
-                          const initials =
-                            item.addedByInitials ||
-                            item.addedBy.slice(0, 2).toUpperCase();
+                        <AnimatePresence initial={false}>
+                          {section.items.map((item) => {
+                            const isUrgent = item.priority === 'Pilne na dziś';
+                            const initials =
+                              item.addedByInitials ||
+                              item.addedBy.slice(0, 2).toUpperCase();
 
-                          return (
-                            <li key={item.id} className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => void onToggleItem(item.id)}
-                                aria-pressed={false}
-                                className="flex min-h-[54px] flex-1 items-center justify-between gap-3 py-2.5 text-left transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] min-w-0"
+                            return (
+                              <motion.li
+                                key={item.id}
+                                initial={{ opacity: 0, y: 6 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.98 }}
+                                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                                className="flex items-center gap-2"
                               >
-                                <div className="flex items-center gap-3 min-w-0">
-                                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-transparent transition-colors">
-                                    <Check className="h-3.5 w-3.5" strokeWidth={2.6} />
-                                  </span>
-                                  <div className="min-w-0">
-                                    <div className="flex flex-wrap items-center gap-1.5">
-                                      <p className="truncate text-sm font-medium text-[var(--text-primary)]">
-                                        {item.name}
-                                      </p>
-                                      {isUrgent && (
-                                        <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
-                                          <Zap className="h-2.5 w-2.5" />
-                                          Pilne
-                                        </span>
-                                      )}
-                                      {item.assignedToName && (
-                                        <span className="inline-flex shrink-0 items-center rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
-                                          Dokupi: {item.assignedToName}
-                                        </span>
-                                      )}
-                                      {typeof item.promoPrice === 'number' &&
-                                        item.promoPrice > 0 && (
-                                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-emerald-400/30 bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300 tabular-nums">
-                                            <Tag className="h-2.5 w-2.5" />
-                                            <span>{formatPln(item.promoPrice)}</span>
-                                          </span>
-                                        )}
-                                    </div>
-                                    <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--text-secondary)]">
-                                      <span>{item.quantity}</span>
-                                      {item.storeHint && (
-                                        <span className="text-[var(--text-muted)]">
-                                          · {item.storeHint}
-                                        </span>
-                                      )}
-                                    </div>
-                                  </div>
-                                </div>
-
-                                {/* Tiny creator avatar initial */}
-                                <span
-                                  title={`Dodał(a): ${item.addedBy}`}
-                                  className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10px] font-semibold text-[var(--text-secondary)]"
-                                >
-                                  {initials}
-                                </span>
-                              </button>
-
-                              {onRemoveItem && (
                                 <button
                                   type="button"
-                                  onClick={() => void onRemoveItem(item.id)}
-                                  aria-label={`Usuń ${item.name}`}
-                                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-rose-500/10 hover:text-rose-400"
+                                  onClick={() => void onToggleItem(item.id)}
+                                  aria-pressed={false}
+                                  className="flex min-h-[54px] flex-1 items-center justify-between gap-3 py-2.5 text-left transition-opacity hover:opacity-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] min-w-0"
                                 >
-                                  <Trash2 className="h-4 w-4" />
+                                  <div className="flex items-center gap-3 min-w-0">
+                                    <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] text-transparent transition-colors">
+                                      <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                    </span>
+                                    <div className="min-w-0">
+                                      <div className="flex flex-wrap items-center gap-1.5">
+                                        <p className="truncate text-sm font-medium text-[var(--text-primary)]">
+                                          {item.name}
+                                        </p>
+                                        {isUrgent && (
+                                          <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md bg-amber-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-amber-300">
+                                            <Zap className="h-2.5 w-2.5" />
+                                            Pilne
+                                          </span>
+                                        )}
+                                        {item.assignedToName && (
+                                          <span className="inline-flex shrink-0 items-center rounded-md border border-[var(--accent-border)] bg-[var(--accent-soft)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--accent)]">
+                                            Dokupi: {item.assignedToName}
+                                          </span>
+                                        )}
+                                        {typeof item.promoPrice === 'number' &&
+                                          item.promoPrice > 0 && (
+                                            <span className="inline-flex shrink-0 items-center gap-0.5 rounded-md border border-emerald-400/30 bg-emerald-500/12 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-emerald-300 tabular-nums">
+                                              <Tag className="h-2.5 w-2.5" />
+                                              <span>{formatPln(item.promoPrice)}</span>
+                                            </span>
+                                          )}
+                                      </div>
+                                      <div className="mt-0.5 flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-xs text-[var(--text-secondary)]">
+                                        <span>{item.quantity}</span>
+                                        {item.storeHint && (
+                                          <span className="text-[var(--text-muted)]">
+                                            · {item.storeHint}
+                                          </span>
+                                        )}
+                                      </div>
+                                    </div>
+                                  </div>
+
+                                  {/* Tiny creator avatar initial */}
+                                  <span
+                                    title={`Dodał(a): ${item.addedBy}`}
+                                    className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[var(--border-subtle)] bg-[var(--bg-elevated)] text-[10px] font-semibold text-[var(--text-secondary)]"
+                                  >
+                                    {initials}
+                                  </span>
                                 </button>
-                              )}
-                            </li>
-                          );
-                        })}
+
+                                {onRemoveItem && (
+                                  <button
+                                    type="button"
+                                    onClick={() => void onRemoveItem(item.id)}
+                                    aria-label={`Usuń ${item.name}`}
+                                    className="flex h-11 w-11 sm:h-9 sm:w-9 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] transition-colors hover:bg-rose-500/10 hover:text-rose-400"
+                                  >
+                                    <Trash2 className="h-4 w-4" strokeWidth={1.75} />
+                                  </button>
+                                )}
+                              </motion.li>
+                            );
+                          })}
+                        </AnimatePresence>
                       </ul>
                     </section>
                   ))}
@@ -870,53 +921,62 @@ export function ShoppingPage({
                     className="flex min-h-[50px] w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-white/[0.02]"
                   >
                     <div className="flex items-center gap-2.5">
-                      <ShoppingCart className="h-4 w-4 text-[var(--accent)]" />
-                      <span className="text-sm font-semibold text-[var(--text-primary)]">
+                      <ShoppingCart className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
+                      <span className="text-sm font-semibold text-[var(--text-primary)] tabular-nums">
                         W koszyku ({inCartItems.length})
                       </span>
                     </div>
                     {cartExpanded ? (
-                      <ChevronUp className="h-4 w-4 text-[var(--text-muted)]" />
+                      <ChevronUp className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.75} />
                     ) : (
-                      <ChevronDown className="h-4 w-4 text-[var(--text-muted)]" />
+                      <ChevronDown className="h-4 w-4 text-[var(--text-muted)]" strokeWidth={1.75} />
                     )}
                   </button>
 
                   <AnimatePresence initial={false}>
                     {cartExpanded && (
                       <motion.div
-                        initial={{ height: 0, opacity: 0 }}
-                        animate={{ height: 'auto', opacity: 1 }}
-                        exit={{ height: 0, opacity: 0 }}
-                        transition={{ duration: 0.18 }}
+                        initial={{ opacity: 0, y: -4 }}
+                        animate={{ opacity: 1, y: 0 }}
+                        exit={{ opacity: 0, y: -4 }}
+                        transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
                         className="overflow-hidden border-t border-[var(--border-subtle)]"
                       >
                         <ul className="divide-y divide-[var(--border-subtle)] px-4">
-                          {inCartItems.map((item) => (
-                            <li key={item.id} className="flex items-center gap-2">
-                              <button
-                                type="button"
-                                onClick={() => void onToggleItem(item.id)}
-                                aria-pressed={true}
-                                className="flex min-h-[48px] flex-1 items-center gap-3 py-2 text-left min-w-0"
+                          <AnimatePresence initial={false}>
+                            {inCartItems.map((item) => (
+                              <motion.li
+                                key={item.id}
+                                initial={{ opacity: 0, y: 4 }}
+                                animate={{ opacity: 1, y: 0 }}
+                                exit={{ opacity: 0, scale: 0.98 }}
+                                transition={{ duration: 0.15 }}
+                                className="flex items-center gap-2"
                               >
-                                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[var(--accent)] bg-[var(--accent)] text-[#0A0A0C]">
-                                  <Check className="h-3.5 w-3.5" strokeWidth={2.6} />
-                                </span>
-                                <div className="min-w-0">
-                                  <p className="truncate text-sm text-[var(--text-muted)] line-through">
-                                    {item.name}
-                                  </p>
-                                  <p className="text-xs text-[var(--text-muted)]">
-                                    {item.quantity}
-                                    {item.checkedByName
-                                      ? ` · ${item.checkedByName}`
-                                      : ''}
-                                  </p>
-                                </div>
-                              </button>
-                            </li>
-                          ))}
+                                <button
+                                  type="button"
+                                  onClick={() => void onToggleItem(item.id)}
+                                  aria-pressed={true}
+                                  className="flex min-h-[48px] flex-1 items-center gap-3 py-2 text-left min-w-0"
+                                >
+                                  <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border border-[var(--accent)] bg-[var(--accent)] text-[#0A0A0C]">
+                                    <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
+                                  </span>
+                                  <div className="min-w-0">
+                                    <p className="truncate text-sm text-[var(--text-muted)] line-through">
+                                      {item.name}
+                                    </p>
+                                    <p className="text-xs text-[var(--text-muted)]">
+                                      {item.quantity}
+                                      {item.checkedByName
+                                        ? ` · ${item.checkedByName}`
+                                        : ''}
+                                    </p>
+                                  </div>
+                                </button>
+                              </motion.li>
+                            ))}
+                          </AnimatePresence>
                         </ul>
                       </motion.div>
                     )}
@@ -928,10 +988,10 @@ export function ShoppingPage({
 
           {/* Prominent Sticky "Zakończ zakupy (X w koszyku)" Bar */}
           {checkedCount > 0 && (
-            <div className="sticky bottom-20 z-20 lg:bottom-6">
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-elevated)]/95 p-3.5 shadow-xl shadow-black/45 backdrop-blur-xl">
-                <div className="text-xs text-[var(--text-secondary)]">
-                  <span className="font-semibold text-[var(--text-primary)] tabular-nums">
+            <div className="sticky bottom-[calc(5.25rem+env(safe-area-inset-bottom))] z-20 md:bottom-6">
+              <div className="obsidian-glass flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[var(--accent-border)] p-3.5 shadow-xl shadow-black/50">
+                <div className="text-xs text-[var(--text-secondary)] tabular-nums">
+                  <span className="font-semibold text-[var(--text-primary)]">
                     Gotowe do wyjścia ze sklepu
                   </span>
                   {checkedFoodItems.length > 0 && (
@@ -948,9 +1008,9 @@ export function ShoppingPage({
                 <button
                   type="button"
                   onClick={openFinishModal}
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-solid)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-solid-text)] transition-opacity hover:opacity-90 sm:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+                  className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--accent-solid)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-solid-text)] tabular-nums transition-opacity hover:opacity-90 sm:w-auto focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
                 >
-                  <CheckCircle2 className="h-4 w-4" />
+                  <CheckCircle2 className="h-4 w-4" strokeWidth={1.75} />
                   <span>Zakończ zakupy ({checkedCount} w koszyku)</span>
                 </button>
               </div>
@@ -961,7 +1021,7 @@ export function ShoppingPage({
           <AnimatePresence>
             {showFinishPreview && (
               <div
-                className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-4 backdrop-blur-sm sm:items-center"
+                className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-4 backdrop-blur-sm sm:items-center"
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="finish-shopping-title"
@@ -971,12 +1031,12 @@ export function ShoppingPage({
                   animate={{ opacity: 1, y: 0 }}
                   exit={{ opacity: 0, y: 16 }}
                   transition={{ duration: 0.18 }}
-                  className="flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl"
+                  className="obsidian-modal flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl"
                 >
                   <div className="shrink-0 border-b border-[var(--border-subtle)] px-5 py-4">
                     <h3
                       id="finish-shopping-title"
-                      className="text-base font-semibold text-[var(--text-primary)]"
+                      className="text-base font-semibold tracking-tight text-[var(--text-primary)]"
                     >
                       Wyjście ze sklepu — podsumowanie
                     </h3>

@@ -431,7 +431,7 @@ export function AwayEmergencyView({
                           : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-transparent'
                       }`}
                     >
-                      <Check className="h-3.5 w-3.5" strokeWidth={2.6} />
+                      <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </span>
                     <span
                       className={`text-sm ${
@@ -636,7 +636,7 @@ export function AwayEmergencyView({
                             : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-transparent'
                         }`}
                       >
-                        <Check className="h-3.5 w-3.5" strokeWidth={2.6} />
+                        <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
                       </span>
                       <span
                         className={`truncate text-sm ${
@@ -794,7 +794,7 @@ export function AwayEmergencyView({
                               : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-transparent'
                           }`}
                         >
-                          <Check className="h-3.5 w-3.5" strokeWidth={2.6} />
+                          <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
                         </span>
                         <span className="truncate text-sm text-[var(--text-primary)]">
                           {jar.name}

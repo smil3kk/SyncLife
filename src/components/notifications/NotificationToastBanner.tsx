@@ -48,11 +48,11 @@ export function NotificationToastBanner({
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: -24, scale: 0.96 }}
           transition={{ type: 'spring', stiffness: 460, damping: 34 }}
-          className="fixed left-1/2 top-4 z-[60] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-card)]/95 p-3.5 shadow-2xl backdrop-blur-md"
+          className="obsidian-modal fixed left-1/2 top-4 z-[60] w-[calc(100%-1.5rem)] max-w-md -translate-x-1/2 rounded-2xl border-[var(--accent-border)] p-3.5"
         >
           <div className="flex items-start gap-3">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
-              <Icon className="h-4 w-4" />
+            <div className="obsidian-icon-box flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--accent)]">
+              <Icon className="h-4 w-4" strokeWidth={1.75} />
             </div>
 
             <button
@@ -78,9 +78,9 @@ export function NotificationToastBanner({
               type="button"
               onClick={onDismiss}
               aria-label="Zamknij powiadomienie"
-              className="rounded-lg p-1 text-[var(--text-muted)] hover:bg-white/[0.06] hover:text-[var(--text-primary)]"
+              className="rounded-lg p-1 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
             >
-              <X className="h-4 w-4" />
+              <X className="h-4 w-4" strokeWidth={1.75} />
             </button>
           </div>
         </motion.div>

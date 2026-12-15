@@ -40,12 +40,15 @@ import {
 } from '../../utils/wishlistHelpers';
 import {
   findCheapestDealWithGemini,
-  isGeminiConfigured,
+  isMissingApiKeyError,
   suggestMissingApartmentEssentialsWithGemini,
   type AiDealFinderResult,
   type EssentialsRoomScope,
   type SuggestedApartmentEssential,
-} from '../../lib/gemini';
+} from '../../services/aiService';
+import { useAiKey } from '../../context/AiKeyContext';
+import { AiContentSkeleton } from '../common/ViewSkeleton';
+import { EmptyState } from '../common/EmptyState';
 
 export interface NewWishlistItemPayload {
   name: string;
@@ -107,6 +110,7 @@ export function ApartmentWishlistView({
   onSaveComparison,
   onDeleteComparison,
 }: ApartmentWishlistViewProps) {
+  const { openApiKeyModal } = useAiKey();
   const [selectedRoom, setSelectedRoom] = useState<HomeRoom>('Wszystkie');
   const [comparatorOpen, setComparatorOpen] = useState(false);
 
@@ -338,13 +342,6 @@ export function ApartmentWishlistView({
     setDealResult(null);
     setDealError(null);
 
-    if (!isGeminiConfigured) {
-      setDealError(
-        'Brak klucza VITE_GEMINI_API_KEY w pliku .env — dodaj klucz Gemini, aby uruchomić wyszukiwanie AI z Google Search, lub kliknij bezpośrednie linki sklepów poniżej.'
-      );
-      return;
-    }
-
     setDealLoading(true);
     try {
       const res = await findCheapestDealWithGemini({
@@ -354,11 +351,25 @@ export function ApartmentWishlistView({
       });
       setDealResult(res);
     } catch (err) {
-      setDealError(
-        err instanceof Error
-          ? err.message
-          : 'Nie udało się wyszukać najtańszej oferty AI.'
-      );
+      if (isMissingApiKeyError(err)) {
+        setDealError(
+          'Brak klucza Gemini API — dodaj swój klucz, aby uruchomić wyszukiwanie AI z Google Search, lub kliknij bezpośrednie linki sklepów poniżej.'
+        );
+        openApiKeyModal({
+          reason:
+            'Aby wyszukać najtańszą ofertę przez Gemini AI z Google Search, dodaj swój własny klucz Gemini API.',
+          onKeySaved: () => {
+            setDealError(null);
+            void openDealFinder(item);
+          },
+        });
+      } else {
+        setDealError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się wyszukać najtańszej oferty AI.'
+        );
+      }
     } finally {
       setDealLoading(false);
     }
@@ -394,11 +405,23 @@ export function ApartmentWishlistView({
       );
       setEssentialsList(suggestions);
     } catch (err) {
-      setEssentialsError(
-        err instanceof Error
-          ? err.message
-          : 'Nie udało się wygenerować listy brakujących rzeczy.'
-      );
+      if (isMissingApiKeyError(err)) {
+        setEssentialsError(err.message);
+        openApiKeyModal({
+          reason:
+            'Aby wygenerować propozycje brakujących rzeczy do mieszkania, dodaj swój własny klucz Gemini API.',
+          onKeySaved: () => {
+            setEssentialsError(null);
+            void runMissingEssentialsAi(scopeToRun);
+          },
+        });
+      } else {
+        setEssentialsError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się wygenerować listy brakujących rzeczy.'
+        );
+      }
     } finally {
       setEssentialsLoading(false);
     }
@@ -848,14 +871,28 @@ export function ApartmentWishlistView({
 
       {/* 3. RICH WISHLIST CARDS */}
       {filteredItems.length === 0 ? (
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center">
-          <p className="text-sm font-medium text-[var(--text-primary)]">
-            Brak pozycji w sekcji „{selectedRoom}”
-          </p>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Dodaj wymarzone meble lub sprzęt powyżej albo uruchom „AI: Czego nam brakuje?”.
-          </p>
-        </div>
+        <EmptyState
+          icon={Sparkles}
+          tone="indigo"
+          title={
+            selectedRoom === 'Wszystkie'
+              ? 'Lista zakupów do mieszkania jest pusta'
+              : `Brak pozycji w sekcji „${selectedRoom}”`
+          }
+          description="Dodaj wymarzone meble lub sprzęt powyżej albo pozwól AI podpowiedzieć brakujące wyposażenie."
+          action={
+            selectedRoom !== 'Wszystkie'
+              ? {
+                  label: 'Pokaż wszystkie pokoje',
+                  onClick: () => setSelectedRoom('Wszystkie'),
+                }
+              : {
+                  label: 'Uruchom podpowiedzi AI',
+                  icon: Sparkles,
+                  onClick: () => setEssentialsOpen(true),
+                }
+          }
+        />
       ) : (
         <div className="grid gap-4 sm:grid-cols-2">
           {filteredItems.map((item) => {
@@ -1087,13 +1124,13 @@ export function ApartmentWishlistView({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 20 }}
               transition={{ duration: 0.18 }}
-              className="relative z-10 flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl sm:rounded-3xl"
+              className="obsidian-modal relative z-10 flex max-h-[88vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl"
             >
               <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
                 <div className="min-w-0">
                   <h3
                     id="ai-deal-finder-title"
-                    className="truncate text-base font-semibold text-[var(--text-primary)]"
+                    className="truncate text-base font-semibold tracking-tight text-[var(--text-primary)]"
                   >
                     Szukaj najtaniej (AI)
                   </h3>
@@ -1113,12 +1150,7 @@ export function ApartmentWishlistView({
 
               <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 safe-bottom">
                 {dealLoading && (
-                  <div className="flex flex-col items-center justify-center gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 py-10 text-xs text-[var(--text-secondary)]">
-                    <Loader2 className="h-6 w-6 animate-spin text-[var(--accent)]" />
-                    <span>
-                      Gemini przeszukuje polskie sklepy (Ceneo, Allegro, IKEA, Pepper)...
-                    </span>
-                  </div>
+                  <AiContentSkeleton label="Gemini przeszukuje polskie sklepy (Ceneo, Allegro, IKEA, Pepper)..." />
                 )}
 
                 {dealError && (
@@ -1257,13 +1289,13 @@ export function ApartmentWishlistView({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 20 }}
               transition={{ duration: 0.18 }}
-              className="relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl sm:rounded-3xl"
+              className="obsidian-modal relative z-10 flex max-h-[90vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl"
             >
               <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
                 <div>
                   <h3
                     id="ai-essentials-title"
-                    className="text-base font-semibold text-[var(--text-primary)]"
+                    className="text-base font-semibold tracking-tight text-[var(--text-primary)]"
                   >
                     AI: Czego nam brakuje?
                   </h3>
@@ -1329,6 +1361,10 @@ export function ApartmentWishlistView({
                   )}
                 </button>
 
+                {essentialsLoading && (
+                  <AiContentSkeleton label={`AI dobiera brakujące wyposażenie dla „${essentialsScope}”...`} />
+                )}
+
                 {essentialsError && (
                   <div
                     role="alert"
@@ -1371,7 +1407,7 @@ export function ApartmentWishlistView({
                                   : 'border-[var(--border-strong)] bg-[var(--bg-card)] text-transparent'
                               }`}
                             >
-                              <Check className="h-3.5 w-3.5" strokeWidth={2.6} />
+                              <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
                             </span>
                             <div className="min-w-0 flex-1">
                               <div className="flex items-baseline justify-between gap-2">

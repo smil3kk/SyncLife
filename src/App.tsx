@@ -1,8 +1,17 @@
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { AlertCircle, X } from 'lucide-react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, MotionConfig } from 'framer-motion';
 import { ThemeProvider, useTheme } from './context/ThemeContext';
 import { AuthProvider, useAuth } from './context/AuthContext';
+import { AiKeyProvider } from './context/AiKeyContext';
+import { ToastProvider, useToast } from './context/ToastContext';
+import { GeminiApiKeyModal } from './components/ai/GeminiApiKeyModal';
+import { CommandPaletteModal } from './components/ai/CommandPaletteModal';
+import { ErrorBoundary } from './components/common/ErrorBoundary';
+import {
+  sanitizeCommandActionForFirestore,
+  type ParsedCommandAction,
+} from './utils/aiCommandHelpers';
 import { OnboardingPage } from './pages/OnboardingPage';
 import { AppShell } from './components/layout/AppShell';
 import { NotificationsDrawer } from './components/notifications/NotificationsDrawer';
@@ -50,6 +59,11 @@ const VoiceAssistantModal = lazy(() =>
     default: m.VoiceAssistantModal,
   }))
 );
+const MealPlannerModal = lazy(() =>
+  import('./components/shopping/MealPlannerModal').then((m) => ({
+    default: m.MealPlannerModal,
+  }))
+);
 import { useSyncLifeData } from './hooks/useSyncLifeData';
 import {
   computeInitials,
@@ -71,7 +85,7 @@ import {
 import {
   compressImageForVision,
   generateWeeklyBriefingWithGemini,
-} from './lib/gemini';
+} from './services/aiService';
 import {
   MOCK_CHORES,
   MOCK_EXPENSES,
@@ -182,6 +196,7 @@ const INITIAL_DEMO_PET_CARE: PetCare = {
 
 function SyncLifeContent() {
   const { theme } = useTheme();
+  const toast = useToast();
   const {
     user,
     loading: authLoading,
@@ -192,6 +207,14 @@ function SyncLifeContent() {
     signOutUser,
     enterDemoMode,
   } = useAuth();
+
+  const lastAuthErrorRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (authError && authError !== lastAuthErrorRef.current) {
+      toast.error(authError);
+    }
+    lastAuthErrorRef.current = authError;
+  }, [authError, toast]);
 
   const {
     household,
@@ -318,9 +341,31 @@ function SyncLifeContent() {
   const [scannerOpen, setScannerOpen] = useState(false);
   const [scannerTab, setScannerTab] = useState<ScannerTab>('barcode');
   const [voiceAssistantOpen, setVoiceAssistantOpen] = useState(false);
+  const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const [mealPlannerOpen, setMealPlannerOpen] = useState(false);
+  const [commandPaletteInitialPrompt, setCommandPaletteInitialPrompt] =
+    useState('');
   const [liveToastNotification, setLiveToastNotification] =
     useState<AppNotification | null>(null);
   const seenNotificationIdsRef = useRef<Set<string> | null>(null);
+
+  const openCommandPalette = (initialPrompt = '') => {
+    setCommandPaletteInitialPrompt(initialPrompt);
+    setCommandPaletteOpen(true);
+  };
+
+  // Global Cmd+K / Ctrl+K keyboard shortcut for Polish AI Command Palette
+  useEffect(() => {
+    const onGlobalKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setCommandPaletteInitialPrompt('');
+        setCommandPaletteOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener('keydown', onGlobalKeyDown);
+    return () => window.removeEventListener('keydown', onGlobalKeyDown);
+  }, []);
 
   // Demo Mode interactive local state
   const [demoPartners, setDemoPartners] = useState<UserProfile[]>(MOCK_PARTNERS);
@@ -641,10 +686,21 @@ function SyncLifeContent() {
         }
         return next;
       });
+      toast.success(
+        items.length === 1
+          ? `Dodano „${items[0].name}” do spiżarni`
+          : `Dodano ${items.length} prod. do spiżarni`
+      );
       return items.length;
     }
 
-    return liveUpsertDirectPantry(items);
+    const count = await liveUpsertDirectPantry(items);
+    toast.success(
+      count === 1
+        ? `Dodano „${items[0].name}” do spiżarni`
+        : `Dodano ${count} prod. do spiżarni`
+    );
+    return count;
   };
 
   const handleUpdatePantryItem = async (id: string, patch: PantryItemPatch) => {
@@ -662,17 +718,21 @@ function SyncLifeContent() {
           };
         })
       );
+      toast.info('Zaktualizowano stan spiżarni');
       return;
     }
     await liveUpdatePantryItem(id, patch);
+    toast.info('Zaktualizowano stan spiżarni');
   };
 
   const handleDeletePantryItem = async (id: string) => {
     if (demoMode) {
       setDemoPantryItems((prev) => prev.filter((item) => item.id !== id));
+      toast.info('Usunięto produkt ze spiżarni');
       return;
     }
     await liveDeletePantryItem(id);
+    toast.info('Usunięto produkt ze spiżarni');
   };
 
   const handleUpdateStatus = async (status: PartnerStatus) => {
@@ -683,9 +743,11 @@ function SyncLifeContent() {
           p.id === currentUserId ? { ...p, status, statusUpdatedAt: time } : p
         )
       );
+      toast.info(`Status: ${status}`);
       return;
     }
     await liveUpdateStatus(status);
+    toast.info(`Status: ${status}`);
   };
 
   const handleUpdateReturnHint = async (returnHint: string | null) => {
@@ -710,9 +772,11 @@ function SyncLifeContent() {
         by: currentUserProfile.firstName,
         at: formatCurrentTime(),
       });
+      toast.success('Zapisano przypiętą notatkę');
       return;
     }
     await liveUpdatePinnedNote(note);
+    toast.success('Zapisano przypiętą notatkę');
   };
 
   const handleUpdateNickname = async (nickname: string) => {
@@ -725,12 +789,18 @@ function SyncLifeContent() {
             : p
         )
       );
+      toast.success('Zapisano pseudonim', trimmed);
       return;
     }
     await liveUpdateNickname(nickname);
+    toast.success('Zapisano pseudonim', nickname.trim());
   };
 
   const handleTogglePetTask = async (key: PetCareTaskKey) => {
+    const existingTask = activePetCare.tasks.find((t) => t.key === key);
+    const willComplete = existingTask ? !existingTask.completed : true;
+    const taskTitle = existingTask?.label ?? 'Opieka nad kotem';
+
     if (demoMode) {
       const time = formatCurrentTime();
       let completedTaskLabel: string | null = null;
@@ -767,10 +837,20 @@ function SyncLifeContent() {
         };
         setDemoNotifications((prev) => [notif, ...prev]);
       }
+      if (willComplete) {
+        toast.success(`${activePetCare.petName}: ${taskTitle}`);
+      } else {
+        toast.info(`Cofnięto: ${taskTitle}`);
+      }
       return;
     }
 
     await liveTogglePetTask(key);
+    if (willComplete) {
+      toast.success(`${activePetCare.petName}: ${taskTitle}`);
+    } else {
+      toast.info(`Cofnięto: ${taskTitle}`);
+    }
   };
 
   const handleUpdatePetProfile = async (patch: {
@@ -866,6 +946,7 @@ function SyncLifeContent() {
         shiftTemplateId: payload.shiftTemplateId ?? null,
       };
       setDemoScheduleEvents((prev) => [nextEvent, ...prev]);
+      toast.success(`Dodano „${payload.title}” do planu`);
       return;
     }
 
@@ -874,22 +955,27 @@ function SyncLifeContent() {
       date: targetDate,
       dayOfWeek: targetDow,
     });
+    toast.success(`Dodano „${payload.title}” do planu`);
   };
 
   const handleDeleteScheduleEvent = async (eventId: string) => {
     if (demoMode) {
       setDemoScheduleEvents((prev) => prev.filter((e) => e.id !== eventId));
+      toast.info('Usunięto wydarzenie z planu');
       return;
     }
     await liveDeleteScheduleEvent(eventId);
+    toast.info('Usunięto wydarzenie z planu');
   };
 
   const handleUpdateShiftTemplates = async (templates: ShiftTemplate[]) => {
     if (demoMode) {
       setDemoShiftTemplates(templates);
+      toast.success('Zapisano szablony zmian');
       return;
     }
     await liveUpdateShiftTemplates(templates);
+    toast.success('Zapisano szablony zmian');
   };
 
   const handleStampShiftEvents = async (params: {
@@ -919,9 +1005,11 @@ function SyncLifeContent() {
         ...addedEvents,
         ...prev.filter((e) => !removeSet.has(e.id)),
       ]);
+      toast.success('Zaktualizowano grafik zmian');
       return;
     }
     await liveStampShiftEvents(params);
+    toast.success('Zaktualizowano grafik zmian');
   };
 
   const handleAddShoppingItem = async (
@@ -951,27 +1039,50 @@ function SyncLifeContent() {
         addedByInitials: currentUserProfile.initials,
       };
       setDemoShoppingItems((prev) => [nextItem, ...prev]);
+      if (!options?.silentToast) {
+        toast.success(`Dodano „${name}” na listę zakupów`, quantity);
+      }
       return;
     }
     await liveAddShoppingItem(name, quantity, category, options);
+    if (!options?.silentToast) {
+      toast.success(`Dodano „${name}” na listę zakupów`, quantity);
+    }
   };
 
   const handleToggleShoppingItem = async (id: string) => {
+    const target = shoppingItems.find((item) => item.id === id);
+    const willCheck = target ? !target.checked : true;
     if (demoMode) {
       setDemoShoppingItems((prev) =>
         prev.map((item) => (item.id === id ? { ...item, checked: !item.checked } : item))
       );
+      if (target) {
+        if (willCheck) toast.success(`W koszyku: ${target.name}`);
+        else toast.info(`Przywrócono: ${target.name}`);
+      }
       return;
     }
     await liveToggleShoppingItem(id);
+    if (target) {
+      if (willCheck) toast.success(`W koszyku: ${target.name}`);
+      else toast.info(`Przywrócono: ${target.name}`);
+    }
   };
 
   const handleRemoveShoppingItem = async (id: string) => {
+    const target = shoppingItems.find((item) => item.id === id);
     if (demoMode) {
       setDemoShoppingItems((prev) => prev.filter((item) => item.id !== id));
+      toast.info(
+        target ? `Usunięto „${target.name}” z listy` : 'Usunięto produkt z listy'
+      );
       return;
     }
     await liveRemoveShoppingItem(id);
+    toast.info(
+      target ? `Usunięto „${target.name}” z listy` : 'Usunięto produkt z listy'
+    );
   };
 
   const handleFinishShopping = async (
@@ -1056,6 +1167,10 @@ function SyncLifeContent() {
       };
       setDemoNotifications((prev) => [report, ...prev]);
 
+      toast.success(
+        'Zakupy zakończone!',
+        `Kupiono ${boughtItems.length} poz.`
+      );
       return {
         removedBoughtCount: boughtItems.length,
         syncedPantryCount: foodDraftsToSync.length,
@@ -1070,12 +1185,14 @@ function SyncLifeContent() {
       };
     }
 
-    return liveFinishShopping(
+    const res = await liveFinishShopping(
       boughtItems,
       foodDraftsToSync,
       missingItems,
       receiptAmountPln
     );
+    toast.success('Zakupy zakończone!', `Kupiono ${res.removedBoughtCount} poz.`);
+    return res;
   };
 
   const handleClaimMissingItems = async (notification: AppNotification) => {
@@ -1105,10 +1222,12 @@ function SyncLifeContent() {
       setDemoNotifications((prev) =>
         prev.map((n) => (n.id === notification.id ? { ...n, read: true } : n))
       );
+      toast.success('Przypisano brakujące zakupy do Ciebie');
       return;
     }
 
     await liveClaimMissingItems(notification);
+    toast.success('Przypisano brakujące zakupy do Ciebie');
   };
 
   const handleSendSignal = async (signal: QuickSignal) => {
@@ -1127,9 +1246,11 @@ function SyncLifeContent() {
         recipientName: partnerProfile?.firstName ?? 'Partner',
       };
       setDemoNotifications((prev) => [nextNotification, ...prev]);
+      toast.success(`Wysłano sygnał: ${signal.label}`);
       return;
     }
     await liveSendSignal(signal);
+    toast.success(`Wysłano sygnał: ${signal.label}`);
   };
 
   const handleMarkNotificationRead = async (id: string) => {
@@ -1145,9 +1266,11 @@ function SyncLifeContent() {
   const handleMarkAllNotificationsRead = async () => {
     if (demoMode) {
       setDemoNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+      toast.info('Oznaczono wszystkie powiadomienia jako przeczytane');
       return;
     }
     await liveMarkAllNotificationsRead();
+    toast.info('Oznaczono wszystkie powiadomienia jako przeczytane');
   };
 
   const handleQuickReplyPing = async (
@@ -1178,9 +1301,11 @@ function SyncLifeContent() {
         addedByName: currentUserProfile.firstName,
       };
       setDemoWishlist((prev) => [next, ...prev]);
+      toast.success(`Dodano „${payload.name}” do listy Do Mieszkania`);
       return;
     }
     await liveAddWishlistItem(payload);
+    toast.success(`Dodano „${payload.name}” do listy Do Mieszkania`);
   };
 
   const handleUpdateWishlistItem = async (id: string, patch: WishlistItemPatch) => {
@@ -1188,17 +1313,21 @@ function SyncLifeContent() {
       setDemoWishlist((prev) =>
         prev.map((item) => (item.id === id ? { ...item, ...patch } : item))
       );
+      toast.info('Zaktualizowano pozycję na liście');
       return;
     }
     await liveUpdateWishlistItem(id, patch);
+    toast.info('Zaktualizowano pozycję na liście');
   };
 
   const handleDeleteWishlistItem = async (id: string) => {
     if (demoMode) {
       setDemoWishlist((prev) => prev.filter((item) => item.id !== id));
+      toast.info('Usunięto pozycję z listy Do Mieszkania');
       return;
     }
     await liveDeleteWishlistItem(id);
+    toast.info('Usunięto pozycję z listy Do Mieszkania');
   };
 
   const handleUpdateFavoriteStores = async (stores: string[]) => {
@@ -1271,20 +1400,25 @@ function SyncLifeContent() {
         createdAt: `Dzisiaj, ${formatCurrentTime()}`,
       };
       setDemoComparisons((prev) => [next, ...prev]);
+      toast.success(`Zapisano porównanie: „${payload.queryTitle}”.`);
       return;
     }
     await liveSaveComparison(payload);
+    toast.success(`Zapisano porównanie: „${payload.queryTitle}”.`);
   };
 
   const handleDeleteComparison = async (id: string) => {
     if (demoMode) {
       setDemoComparisons((prev) => prev.filter((c) => c.id !== id));
+      toast.info('Usunięto porównanie produktów.');
       return;
     }
     await liveDeleteComparison(id);
+    toast.info('Usunięto porównanie produktów.');
   };
 
   const handleCompleteChore = async (id: string) => {
+    const targetChore = chores.find((c) => c.id === id);
     if (demoMode) {
       setDemoChores((prev) =>
         prev.map((c) => {
@@ -1324,9 +1458,19 @@ function SyncLifeContent() {
           };
         })
       );
+      toast.success(
+        targetChore
+          ? `Ukończono: „${targetChore.title}” (+${targetChore.effortPoints} pkt).`
+          : 'Oznaczono obowiązek jako wykonany.'
+      );
       return;
     }
     await liveCompleteChore(id);
+    toast.success(
+      targetChore
+        ? `Ukończono: „${targetChore.title}” (+${targetChore.effortPoints} pkt).`
+        : 'Oznaczono obowiązek jako wykonany.'
+    );
   };
 
   const handleAddChore = async (payload: NewChorePayload) => {
@@ -1353,17 +1497,22 @@ function SyncLifeContent() {
         completionHistory: [],
       };
       setDemoChores((prev) => [next, ...prev]);
+      toast.success(`Dodano obowiązek: „${payload.title}”.`);
       return;
     }
     await liveAddChore(payload);
+    toast.success(`Dodano obowiązek: „${payload.title}”.`);
   };
 
   const handleDeleteChore = async (id: string) => {
+    const target = chores.find((c) => c.id === id);
     if (demoMode) {
       setDemoChores((prev) => prev.filter((c) => c.id !== id));
+      toast.info(target ? `Usunięto obowiązek: „${target.title}”.` : 'Usunięto obowiązek.');
       return;
     }
     await liveDeleteChore(id);
+    toast.info(target ? `Usunięto obowiązek: „${target.title}”.` : 'Usunięto obowiązek.');
   };
 
   const handleSeedDefaultChores = async () => {
@@ -1390,12 +1539,15 @@ function SyncLifeContent() {
           };
         })
       );
+      toast.success('Dodano zestaw startowy obowiązków.');
       return;
     }
     await liveSeedDefaultChores();
+    toast.success('Dodano zestaw startowy obowiązków.');
   };
 
   const handleTakeoverChore = async (choreId: string) => {
+    const targetChore = chores.find((c) => c.id === choreId);
     if (demoMode) {
       const target = demoChores.find((c) => c.id === choreId);
       if (!target) return;
@@ -1435,9 +1587,15 @@ function SyncLifeContent() {
         },
         ...prev,
       ]);
+      toast.success(`Przejęto obowiązek: „${target.title}” (+5 pkt).`);
       return;
     }
     await liveTakeoverChore(choreId);
+    toast.success(
+      targetChore
+        ? `Przejęto obowiązek: „${targetChore.title}” (+5 pkt).`
+        : 'Przejęto obowiązek partnera (+5 pkt).'
+    );
   };
 
   const handleSaveMonthlyMeter = async (payload: SaveMonthlyMeterPayload) => {
@@ -1459,17 +1617,21 @@ function SyncLifeContent() {
         const filtered = prev.filter((r) => r.month !== payload.month);
         return [next, ...filtered].sort((a, b) => b.month.localeCompare(a.month));
       });
+      toast.success(`Zapisano odczyt liczników (${payload.month}).`);
       return;
     }
     await liveSaveMonthlyMeter(payload);
+    toast.success(`Zapisano odczyt liczników (${payload.month}).`);
   };
 
   const handleDeleteMonthlyMeter = async (monthId: string) => {
     if (demoMode) {
       setDemoMonthlyMeters((prev) => prev.filter((r) => r.id !== monthId));
+      toast.info(`Usunięto odczyt liczników (${monthId}).`);
       return;
     }
     await liveDeleteMonthlyMeter(monthId);
+    toast.info(`Usunięto odczyt liczników (${monthId}).`);
   };
 
   const handleUploadMeterPhoto = async (month: string, file: File): Promise<string> => {
@@ -1483,9 +1645,11 @@ function SyncLifeContent() {
   const handleUpdateUtilityRates = async (rates: UtilityRates) => {
     if (demoMode) {
       setDemoUtilityRates(rates);
+      toast.success('Zapisano stawki za media.');
       return;
     }
     await liveUpdateUtilityRates(rates);
+    toast.success('Zapisano stawki za media.');
   };
 
   const handleUpdateAwayState = async (payload: {
@@ -1499,9 +1663,19 @@ function SyncLifeContent() {
       if (payload.awayChecklist) {
         setDemoAwayChecklist(payload.awayChecklist);
       }
+      if (typeof payload.awayModeActive === 'boolean') {
+        toast.info(
+          payload.awayModeActive ? 'Włączono tryb wyjazdowy.' : 'Wyłączono tryb wyjazdowy.'
+        );
+      }
       return;
     }
     await liveUpdateAwayState(payload);
+    if (typeof payload.awayModeActive === 'boolean') {
+      toast.info(
+        payload.awayModeActive ? 'Włączono tryb wyjazdowy.' : 'Wyłączono tryb wyjazdowy.'
+      );
+    }
   };
 
   const handleConfirmSafeDeparture = async (checklist: AwayChecklistItem[]) => {
@@ -1524,9 +1698,11 @@ function SyncLifeContent() {
         },
         ...prev,
       ]);
+      toast.success('Potwierdzono bezpieczny wyjazd. Udanej podróży!');
       return;
     }
     await liveConfirmSafeDeparture(checklist);
+    toast.success('Potwierdzono bezpieczny wyjazd. Udanej podróży!');
   };
 
   const handleUpdateFamilyTrip = async (trip: FamilyTripState) => {
@@ -1540,9 +1716,11 @@ function SyncLifeContent() {
   const handleUpdateEmergencyInfo = async (info: HouseholdEmergencyInfo) => {
     if (demoMode) {
       setDemoEmergencyInfo(info);
+      toast.success('Zapisano dane awaryjne mieszkania.');
       return;
     }
     await liveUpdateEmergencyInfo(info);
+    toast.success('Zapisano dane awaryjne mieszkania.');
   };
 
   const handleUpdateMoveInChecklist = async (
@@ -1571,17 +1749,21 @@ function SyncLifeContent() {
         recordedByName: currentUserProfile.firstName,
       };
       setDemoMoveInEntries((prev) => [next, ...prev]);
+      toast.success(`Dodano wpis protokołu (${payload.room}).`);
       return;
     }
     await liveAddMoveInEntry(payload);
+    toast.success(`Dodano wpis protokołu (${payload.room}).`);
   };
 
   const handleDeleteMoveInEntry = async (entryId: string) => {
     if (demoMode) {
       setDemoMoveInEntries((prev) => prev.filter((e) => e.id !== entryId));
+      toast.info('Usunięto wpis z protokołu odbioru.');
       return;
     }
     await liveDeleteMoveInEntry(entryId);
+    toast.info('Usunięto wpis z protokołu odbioru.');
   };
 
   const handleUploadMoveInPhoto = async (file: File): Promise<string> => {
@@ -1593,13 +1775,25 @@ function SyncLifeContent() {
   };
 
   const handleToggleBillPaid = async (id: string) => {
+    const target = activeExpenses.find((exp) => exp.id === id);
+    const willBePaid = target ? !target.isPaid : true;
     if (demoMode) {
       setDemoExpenses((prev) =>
         prev.map((exp) => (exp.id === id ? { ...exp, isPaid: !exp.isPaid } : exp))
       );
+      toast.success(
+        willBePaid
+          ? `Opłacono rachunek: „${target?.title ?? 'Rachunek'}”.`
+          : `Cofnięto status opłacenia: „${target?.title ?? 'Rachunek'}”.`
+      );
       return;
     }
     await liveToggleBillPaid(id);
+    toast.success(
+      willBePaid
+        ? `Opłacono rachunek: „${target?.title ?? 'Rachunek'}”.`
+        : `Cofnięto status opłacenia: „${target?.title ?? 'Rachunek'}”.`
+    );
   };
 
   const handleAddRichExpense = async (
@@ -1613,6 +1807,10 @@ function SyncLifeContent() {
       'pl-PL',
       { day: '2-digit', month: '2-digit' }
     );
+    const formattedAmount = payload.amount.toLocaleString('pl-PL', {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    });
 
     if (demoMode) {
       const nextExpense: Expense = {
@@ -1642,7 +1840,7 @@ function SyncLifeContent() {
             householdId: activeHousehold.id,
             type: 'expense_added',
             title: `Nowy wydatek · ${payload.title}`,
-            body: `${currentUserProfile.firstName} dodał(a) wydatek ${payload.amount.toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} zł (${payload.category}).`,
+            body: `${currentUserProfile.firstName} dodał(a) wydatek ${formattedAmount} zł (${payload.category}).`,
             createdAt: `Dzisiaj, ${formatCurrentTime()}`,
             read: false,
             senderName: currentUserProfile.firstName,
@@ -1653,10 +1851,12 @@ function SyncLifeContent() {
           ...prev,
         ]);
       }
+      toast.success(`Dodano wydatek: „${payload.title}” (${formattedAmount} zł).`);
       return;
     }
 
     await liveAddHouseholdExpense(payload);
+    toast.success(`Dodano wydatek: „${payload.title}” (${formattedAmount} zł).`);
   };
 
   const handleAddExpense = async (
@@ -1669,11 +1869,14 @@ function SyncLifeContent() {
   };
 
   const handleDeleteExpense = async (id: string) => {
+    const target = activeExpenses.find((e) => e.id === id);
     if (demoMode) {
       setDemoExpenses((prev) => prev.filter((e) => e.id !== id));
+      toast.info(target ? `Usunięto wydatek: „${target.title}”.` : 'Usunięto wydatek.');
       return;
     }
     await liveDeleteExpense(id);
+    toast.info(target ? `Usunięto wydatek: „${target.title}”.` : 'Usunięto wydatek.');
   };
 
   const handleSettleCouple = async (params: {
@@ -1708,17 +1911,21 @@ function SyncLifeContent() {
             : e
         ),
       ]);
+      toast.success('Rozliczono wspólne wydatki na zero.');
       return;
     }
     await liveSettleCoupleExpenses(params);
+    toast.success('Rozliczono wspólne wydatki na zero.');
   };
 
   const handleUpdateWeeklyBudget = async (limitPln: number) => {
     if (demoMode) {
       setDemoWeeklyBudgetLimit(limitPln);
+      toast.success(`Ustawiono limit tygodniowy: ${limitPln} zł.`);
       return;
     }
     await liveUpdateWeeklyBudget(limitPln);
+    toast.success(`Ustawiono limit tygodniowy: ${limitPln} zł.`);
   };
 
   const handleSeedSavingsGoals = async () => {
@@ -1730,9 +1937,11 @@ function SyncLifeContent() {
           ...seed,
         }))
       );
+      toast.success('Dodano przykładowe cele oszczędnościowe.');
       return;
     }
     await liveSeedSavingsGoals();
+    toast.success('Dodano przykładowe cele oszczędnościowe.');
   };
 
   const handleAddSavingsGoal = async (payload: {
@@ -1752,12 +1961,19 @@ function SyncLifeContent() {
         syncWithWishlistUrgent: Boolean(payload.syncWithWishlistUrgent),
       };
       setDemoSavingsGoals((prev) => [...prev, next]);
+      toast.success(`Dodano cel: „${payload.title}”.`);
       return;
     }
     await liveAddSavingsGoal(payload);
+    toast.success(`Dodano cel: „${payload.title}”.`);
   };
 
   const handleDepositSavingsGoal = async (goalId: string, deltaPln: number) => {
+    const goal = activeSavingsGoals.find((g) => g.id === goalId);
+    const label =
+      deltaPln >= 0
+        ? `Wpłacono +${deltaPln} zł na cel${goal ? ` „${goal.title}”` : ''}.`
+        : `Wypłacono ${Math.abs(deltaPln)} zł z celu${goal ? ` „${goal.title}”` : ''}.`;
     if (demoMode) {
       setDemoSavingsGoals((prev) =>
         prev.map((g) =>
@@ -1766,9 +1982,11 @@ function SyncLifeContent() {
             : g
         )
       );
+      toast.success(label);
       return;
     }
     await liveDepositSavingsGoal(goalId, deltaPln);
+    toast.success(label);
   };
 
   const handleToggleSavingsGoalSync = async (goalId: string) => {
@@ -1780,17 +1998,22 @@ function SyncLifeContent() {
             : g
         )
       );
+      toast.info('Zaktualizowano synchronizację celu z listą mieszkaniową.');
       return;
     }
     await liveToggleSavingsGoalSync(goalId);
+    toast.info('Zaktualizowano synchronizację celu z listą mieszkaniową.');
   };
 
   const handleDeleteSavingsGoal = async (goalId: string) => {
+    const goal = activeSavingsGoals.find((g) => g.id === goalId);
     if (demoMode) {
       setDemoSavingsGoals((prev) => prev.filter((g) => g.id !== goalId));
+      toast.info(goal ? `Usunięto cel: „${goal.title}”.` : 'Usunięto cel oszczędnościowy.');
       return;
     }
     await liveDeleteSavingsGoal(goalId);
+    toast.info(goal ? `Usunięto cel: „${goal.title}”.` : 'Usunięto cel oszczędnościowy.');
   };
 
   const handleUploadVaultFile = async (
@@ -1845,17 +2068,22 @@ function SyncLifeContent() {
         createdAt: `Dzisiaj, ${formatCurrentTime()}`,
       };
       setDemoVaultDocuments((prev) => [next, ...prev]);
+      toast.success(`Dodano dokument: „${payload.title}”.`);
       return;
     }
     await liveAddVaultDocument(payload);
+    toast.success(`Dodano dokument: „${payload.title}”.`);
   };
 
   const handleDeleteVaultDocument = async (docId: string) => {
+    const doc = activeVaultDocuments.find((d) => d.id === docId);
     if (demoMode) {
       setDemoVaultDocuments((prev) => prev.filter((d) => d.id !== docId));
+      toast.info(doc ? `Usunięto dokument: „${doc.title}”.` : 'Usunięto dokument.');
       return;
     }
     await liveDeleteVaultDocument(docId);
+    toast.info(doc ? `Usunięto dokument: „${doc.title}”.` : 'Usunięto dokument.');
   };
 
   const handleAddSharedNote = async (payload: SaveSharedNotePayload) => {
@@ -1873,9 +2101,11 @@ function SyncLifeContent() {
         updatedAt: `Dzisiaj, ${formatCurrentTime()}`,
       };
       setDemoSharedNotes((prev) => [next, ...prev]);
+      toast.success(`Zapisano notatkę: „${payload.title}”.`);
       return;
     }
     await liveAddSharedNote(payload);
+    toast.success(`Zapisano notatkę: „${payload.title}”.`);
   };
 
   const handleUpdateSharedNote = async (
@@ -1890,27 +2120,40 @@ function SyncLifeContent() {
             : n
         )
       );
+      toast.success('Zaktualizowano notatkę.');
       return;
     }
     await liveUpdateSharedNote(noteId, patch);
+    toast.success('Zaktualizowano notatkę.');
   };
 
   const handleDeleteSharedNote = async (noteId: string) => {
+    const note = activeSharedNotes.find((n) => n.id === noteId);
     if (demoMode) {
       setDemoSharedNotes((prev) => prev.filter((n) => n.id !== noteId));
+      toast.info(note ? `Usunięto notatkę: „${note.title}”.` : 'Usunięto notatkę.');
       return;
     }
     await liveDeleteSharedNote(noteId);
+    toast.info(note ? `Usunięto notatkę: „${note.title}”.` : 'Usunięto notatkę.');
   };
 
   const handleToggleTodo = async (id: string) => {
+    const todo = activeTodos.find((t) => t.id === id);
+    const willBeDone = todo ? !todo.completed : true;
     if (demoMode) {
       setDemoTodos((prev) =>
         prev.map((t) => (t.id === id ? { ...t, completed: !t.completed } : t))
       );
+      if (willBeDone) {
+        toast.success(todo ? `Ukończono zadanie: „${todo.title}”.` : 'Zadanie ukończone.');
+      }
       return;
     }
     await liveToggleTodoItem(id);
+    if (willBeDone) {
+      toast.success(todo ? `Ukończono zadanie: „${todo.title}”.` : 'Zadanie ukończone.');
+    }
   };
 
   const handleAddTodo = async (payload: AddTodoItemPayload) => {
@@ -1936,17 +2179,22 @@ function SyncLifeContent() {
         createdByUid: currentUserId,
       };
       setDemoTodos((prev) => [nextTodo, ...prev]);
+      toast.success(`Dodano zadanie: „${payload.title}”.`);
       return;
     }
     await liveAddTodoItem(payload);
+    toast.success(`Dodano zadanie: „${payload.title}”.`);
   };
 
   const handleDeleteTodo = async (id: string) => {
+    const todo = activeTodos.find((t) => t.id === id);
     if (demoMode) {
       setDemoTodos((prev) => prev.filter((t) => t.id !== id));
+      toast.info(todo ? `Usunięto zadanie: „${todo.title}”.` : 'Usunięto zadanie.');
       return;
     }
     await liveDeleteTodoItem(id);
+    toast.info(todo ? `Usunięto zadanie: „${todo.title}”.` : 'Usunięto zadanie.');
   };
 
   const handleAddStudyExam = async (payload: AddStudyExamPayload) => {
@@ -1965,29 +2213,46 @@ function SyncLifeContent() {
         passed: false,
       };
       setDemoStudyExams((prev) => [next, ...prev]);
+      toast.success(`Dodano termin: „${payload.subject}”.`);
       return;
     }
     await liveAddStudyExam(payload);
+    toast.success(`Dodano termin: „${payload.subject}”.`);
   };
 
   const handleToggleStudyExamPassed = async (examId: string) => {
+    const exam = activeStudyExams.find((ex) => ex.id === examId);
+    const willBePassed = exam ? !exam.passed : true;
     if (demoMode) {
       setDemoStudyExams((prev) =>
         prev.map((ex) =>
           ex.id === examId ? { ...ex, passed: !ex.passed } : ex
         )
       );
+      toast.success(
+        willBePassed
+          ? `Zaliczone! „${exam?.subject ?? 'Egzamin'}”.`
+          : `Cofnięto zaliczenie: „${exam?.subject ?? 'Egzamin'}”.`
+      );
       return;
     }
     await liveToggleStudyExamPassed(examId);
+    toast.success(
+      willBePassed
+        ? `Zaliczone! „${exam?.subject ?? 'Egzamin'}”.`
+        : `Cofnięto zaliczenie: „${exam?.subject ?? 'Egzamin'}”.`
+    );
   };
 
   const handleDeleteStudyExam = async (examId: string) => {
+    const exam = activeStudyExams.find((ex) => ex.id === examId);
     if (demoMode) {
       setDemoStudyExams((prev) => prev.filter((ex) => ex.id !== examId));
+      toast.info(exam ? `Usunięto egzamin: „${exam.subject}”.` : 'Usunięto termin egzaminu.');
       return;
     }
     await liveDeleteStudyExam(examId);
+    toast.info(exam ? `Usunięto egzamin: „${exam.subject}”.` : 'Usunięto termin egzaminu.');
   };
 
   const handleLogGymWorkout = async (payload: {
@@ -2010,6 +2275,7 @@ function SyncLifeContent() {
     } else {
       await liveAddGymLog({ tag: payload.tag, date: todayKey, durationMinutes: 60 });
     }
+    toast.success(`Zapisano trening: ${payload.tag}.`);
 
     if (payload.addCalendarBlock) {
       const now = new Date();
@@ -2030,17 +2296,21 @@ function SyncLifeContent() {
   const handleDeleteGymLog = async (logId: string) => {
     if (demoMode) {
       setDemoGymLogs((prev) => prev.filter((l) => l.id !== logId));
+      toast.info('Usunięto wpis treningowy.');
       return;
     }
     await liveDeleteGymLog(logId);
+    toast.info('Usunięto wpis treningowy.');
   };
 
   const handleUpdateMyGymTarget = async (target: number) => {
     if (demoMode) {
       setDemoGymTargets((prev) => ({ ...prev, [currentUserId]: target }));
+      toast.success(`Zapisano cel treningów: ${target}/tydz.`);
       return;
     }
     await liveUpdateGymWeeklyTarget(target);
+    toast.success(`Zapisano cel treningów: ${target}/tydz.`);
   };
 
   const handleSendSupplementToShopping = async (supplement: SupplementItem) => {
@@ -2083,9 +2353,11 @@ function SyncLifeContent() {
     );
     if (demoMode) {
       setDemoWeeklyBriefing(generated);
+      toast.success('Zaktualizowano briefing tygodniowy AI.');
       return;
     }
     await liveUpdateWeeklyBriefing(generated);
+    toast.success('Zaktualizowano briefing tygodniowy AI.');
   };
 
   const handleExecuteAssistantActions = async (
@@ -2165,6 +2437,49 @@ function SyncLifeContent() {
     return actions.length;
   };
 
+  const handleExecuteCommandActions = async (
+    rawActions: ParsedCommandAction[]
+  ): Promise<number> => {
+    const validated = rawActions
+      .map((a) => sanitizeCommandActionForFirestore(a, todayKey))
+      .filter((a): a is ParsedCommandAction => a !== null);
+
+    if (validated.length === 0) return 0;
+
+    for (const action of validated) {
+      if (action.type === 'expense') {
+        await handleAddRichExpense({
+          title: action.title,
+          amount: action.amount,
+          category: action.category,
+          date: action.date,
+          paidByUid: currentUserId,
+        });
+      } else if (action.type === 'shopping') {
+        await handleAddShoppingItem(
+          action.name,
+          action.quantity,
+          action.category,
+          {
+            quantityValue: action.quantityValue,
+            unit: action.unit,
+            priority: action.priority,
+            isFood: action.isFood,
+            storeHint: action.storeHint,
+          }
+        );
+      } else if (action.type === 'task') {
+        await handleAddTodo({
+          title: action.title,
+          scope: action.scope,
+          dueDate: action.dueDate,
+        });
+      }
+    }
+
+    return validated.length;
+  };
+
   return (
     <AppShell
       activeTab={activeTab}
@@ -2178,6 +2493,7 @@ function SyncLifeContent() {
       onOpenNotifications={() => setNotificationsOpen(true)}
       onOpenSettings={() => setSettingsOpen(true)}
       onOpenScanner={() => openScanner('barcode')}
+      onOpenCommandPalette={() => openCommandPalette()}
     >
       {firestoreError && !demoMode && (
         <div
@@ -2209,6 +2525,8 @@ function SyncLifeContent() {
         >
           {activeTab === 'today' && (
             <TodayPage
+              householdId={activeHousehold.id}
+              householdName={activeHousehold.name}
               partners={partners}
               currentUserId={currentUserId}
               onUpdateStatus={handleUpdateStatus}
@@ -2219,6 +2537,11 @@ function SyncLifeContent() {
               chores={chores}
               onTakeoverChore={handleTakeoverChore}
               todayEvents={todayEvents}
+              todos={activeTodos}
+              expenses={activeExpenses}
+              weeklyBudgetLimit={activeWeeklyBudgetLimit}
+              shoppingItems={shoppingItems}
+              savingsGoals={activeSavingsGoals}
               studyExams={activeStudyExams}
               pinnedNote={activeHousehold.pinnedNote ?? ''}
               pinnedNoteBy={activeHousehold.pinnedNoteBy}
@@ -2231,6 +2554,7 @@ function SyncLifeContent() {
               onQuickAddShopItem={handleAddShoppingItem}
               onSendSignal={handleSendSignal}
               onNavigateShopping={() => setActiveTab('shopping')}
+              onNavigateFinance={() => setActiveTab('finance')}
               onNavigateHomePet={() => {
                 setHomePetInitialSection('syncpet');
                 setActiveTab('home-pet');
@@ -2245,6 +2569,7 @@ function SyncLifeContent() {
               }}
               onNavigatePlan={() => setActiveTab('plan')}
               onOpenQuickAdd={(mode) => openQuickAddWithMode(mode ?? 'menu')}
+              onOpenCommandPalette={(prompt) => openCommandPalette(prompt ?? '')}
               weeklyBriefing={activeWeeklyBriefing}
               onRefreshWeeklyBriefing={handleRefreshWeeklyBriefing}
               onOpenVoiceAssistant={() => setVoiceAssistantOpen(true)}
@@ -2252,7 +2577,14 @@ function SyncLifeContent() {
           )}
 
           {activeTab === 'shopping' && (
-            <Suspense fallback={<ViewSkeleton label="Wczytywanie zakładki Zakupy..." />}>
+            <Suspense
+              fallback={
+                <ViewSkeleton
+                  variant="shopping"
+                  label="Wczytywanie zakładki Zakupy..."
+                />
+              }
+            >
               <ShoppingPage
                 items={shoppingItems}
                 partnerName={partnerProfile?.firstName ?? null}
@@ -2273,12 +2605,20 @@ function SyncLifeContent() {
                 remainingWeeklyBudgetPln={remainingWeeklyBudgetPln}
                 onAddPromoDealToList={handleUpsertPromoDeal}
                 onOpenScanner={() => openScanner('barcode')}
+                onOpenMealPlanner={() => setMealPlannerOpen(true)}
               />
             </Suspense>
           )}
 
           {activeTab === 'home-pet' && (
-            <Suspense fallback={<ViewSkeleton label="Wczytywanie zakładki Dom i Kot..." />}>
+            <Suspense
+              fallback={
+                <ViewSkeleton
+                  variant="home-pet"
+                  label="Wczytywanie zakładki Dom i Kot..."
+                />
+              }
+            >
               <HomePetPage
               petCare={activePetCare}
               onTogglePetTask={handleTogglePetTask}
@@ -2331,13 +2671,24 @@ function SyncLifeContent() {
           )}
 
           {activeTab === 'finance' && (
-            <Suspense fallback={<ViewSkeleton label="Wczytywanie zakładki Finanse..." />}>
+            <Suspense
+              fallback={
+                <ViewSkeleton
+                  variant="finance"
+                  label="Wczytywanie zakładki Finanse..."
+                />
+              }
+            >
               <FinancePage
+              householdName={activeHousehold.name}
               expenses={activeExpenses}
               weeklyBudgetLimit={activeWeeklyBudgetLimit}
               onUpdateWeeklyBudget={handleUpdateWeeklyBudget}
               partners={partners}
               currentUserId={currentUserId}
+              chores={chores}
+              todos={activeTodos}
+              shoppingItems={shoppingItems}
               onToggleBillPaid={handleToggleBillPaid}
               onAddExpense={handleAddRichExpense}
               onDeleteExpense={handleDeleteExpense}
@@ -2363,7 +2714,14 @@ function SyncLifeContent() {
           )}
 
           {activeTab === 'plan' && (
-            <Suspense fallback={<ViewSkeleton label="Wczytywanie zakładki Plan..." />}>
+            <Suspense
+              fallback={
+                <ViewSkeleton
+                  variant="plan"
+                  label="Wczytywanie zakładki Plan..."
+                />
+              }
+            >
               <PlanPage
               events={allScheduleEvents}
               partners={partners}
@@ -2440,6 +2798,40 @@ function SyncLifeContent() {
         onOpenVoiceAssistant={() => setVoiceAssistantOpen(true)}
       />
 
+      <ErrorBoundary
+        variant="widget"
+        widgetName="Pasek poleceń AI"
+        onReset={() => setCommandPaletteOpen(false)}
+      >
+        <CommandPaletteModal
+          open={commandPaletteOpen}
+          onClose={() => {
+            setCommandPaletteOpen(false);
+            setCommandPaletteInitialPrompt('');
+          }}
+          initialPrompt={commandPaletteInitialPrompt}
+          onCommitActions={handleExecuteCommandActions}
+          onOpenMealPlanner={() => setMealPlannerOpen(true)}
+        />
+      </ErrorBoundary>
+
+      {mealPlannerOpen && (
+        <ErrorBoundary
+          variant="widget"
+          widgetName="AI Planer Posiłków"
+          onReset={() => setMealPlannerOpen(false)}
+        >
+          <Suspense fallback={<ModalSkeletonFallback />}>
+            <MealPlannerModal
+              open={mealPlannerOpen}
+              onClose={() => setMealPlannerOpen(false)}
+              shoppingItems={shoppingItems}
+              onAddShoppingItem={handleAddShoppingItem}
+            />
+          </Suspense>
+        </ErrorBoundary>
+      )}
+
       {voiceAssistantOpen && (
         <Suspense fallback={<ModalSkeletonFallback />}>
           <VoiceAssistantModal
@@ -2469,10 +2861,19 @@ function SyncLifeContent() {
 
 export default function App() {
   return (
-    <ThemeProvider>
-      <AuthProvider>
-        <SyncLifeContent />
-      </AuthProvider>
-    </ThemeProvider>
+    <ErrorBoundary variant="global">
+      <MotionConfig reducedMotion="user">
+        <ThemeProvider>
+          <ToastProvider>
+            <AuthProvider>
+              <AiKeyProvider>
+                <SyncLifeContent />
+                <GeminiApiKeyModal />
+              </AiKeyProvider>
+            </AuthProvider>
+          </ToastProvider>
+        </ThemeProvider>
+      </MotionConfig>
+    </ErrorBoundary>
   );
 }

@@ -353,8 +353,8 @@ function makeActionId(prefix: string, idx: number): string {
 }
 
 /**
- * Deterministic Polish local parser & Q&A responder used when VITE_GEMINI_API_KEY
- * is not configured (e.g. Demo Mode / offline testing).
+ * Deterministic Polish local parser & Q&A responder helper (used in unit tests
+ * and offline utilities).
  */
 export function runLocalAssistantFallback(
   userText: string,

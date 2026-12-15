@@ -6,10 +6,8 @@ import React, {
   useState,
 } from 'react';
 import {
-  getRedirectResult,
   onAuthStateChanged,
   signInWithPopup,
-  signInWithRedirect,
   signOut,
   type User,
 } from 'firebase/auth';
@@ -20,39 +18,9 @@ import {
   isFirebaseConfigured,
 } from '../lib/firebase';
 import { syncUserProfileMergeSafe } from '../services/syncLifeFirestore';
+import { mapGoogleAuthError } from '../utils/authErrorMapper';
 
 const DEMO_STORAGE_KEY = 'synclife-demo-mode';
-
-function isMobileSafari(): boolean {
-  if (typeof navigator === 'undefined') return false;
-  const ua = navigator.userAgent;
-  const isIOS = /iP(ad|hone|od)/i.test(ua);
-  const isWebKit = /WebKit/i.test(ua);
-  const isOtherIOSBrowser = /CriOS|FxiOS|EdgiOS|OPiOS/i.test(ua);
-  return isIOS && isWebKit && !isOtherIOSBrowser;
-}
-
-function mapAuthError(err: unknown): string {
-  const code =
-    typeof err === 'object' && err !== null && 'code' in err
-      ? String((err as { code: unknown }).code)
-      : '';
-
-  switch (code) {
-    case 'auth/popup-closed-by-user':
-      return 'Okno logowania Google zostało zamknięte przed ukończeniem.';
-    case 'auth/popup-blocked':
-      return 'Przeglądarka zablokowała okno logowania. Przekierowywanie do strony logowania Google...';
-    case 'auth/unauthorized-domain':
-      return 'Ta domena nie znajduje się na liście autoryzowanych domen w Firebase Console (Uwierzytelnianie → Ustawienia → Autoryzowane domeny).';
-    case 'auth/network-request-failed':
-      return 'Brak połączenia z siecią. Sprawdź internet i spróbuj ponownie.';
-    default:
-      return err instanceof Error
-        ? err.message
-        : 'Nie udało się zalogować przez Google.';
-  }
-}
 
 interface AuthContextValue {
   user: User | null;
@@ -93,11 +61,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       return;
     }
 
-    // Complete pending redirect sign-in (mobile Safari / popup fallback)
-    getRedirectResult(auth).catch((err) => {
-      setError(mapAuthError(err));
-    });
-
     const unsubscribe = onAuthStateChanged(auth, (nextUser) => {
       setUser(nextUser);
       setLoading(false);
@@ -119,44 +82,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return unsubscribe;
   }, []);
 
-  const signInWithGoogle = useCallback(async () => {
+  const signInWithGoogle = useCallback((): Promise<void> => {
     if (!isFirebaseConfigured) {
       setError(
         'Brak konfiguracji Firebase w pliku .env. Wypełnij dane z PulseForge lub uruchom Tryb Demo.'
       );
-      return;
+      return Promise.resolve();
     }
 
     setError(null);
     setSigningIn(true);
-    try {
-      if (isMobileSafari()) {
-        await signInWithRedirect(auth, googleProvider);
-        return;
-      }
-      await signInWithPopup(auth, googleProvider);
-    } catch (err) {
-      const code =
-        typeof err === 'object' && err !== null && 'code' in err
-          ? String((err as { code: unknown }).code)
-          : '';
 
-      if (
-        code === 'auth/popup-blocked' ||
-        code === 'auth/operation-not-supported-in-this-environment'
-      ) {
-        try {
-          await signInWithRedirect(auth, googleProvider);
-          return;
-        } catch (redirectErr) {
-          setError(mapAuthError(redirectErr));
-        }
-      } else {
-        setError(mapAuthError(err));
-      }
-    } finally {
-      setSigningIn(false);
-    }
+    // Invoke signInWithPopup synchronously inside the user click handler
+    // (zero `await` calls before it) so iOS Safari allows the popup window.
+    return signInWithPopup(auth, googleProvider)
+      .then(() => {
+        // User profile sync and state updates are handled by onAuthStateChanged.
+      })
+      .catch((err: unknown) => {
+        setError(mapGoogleAuthError(err));
+      })
+      .finally(() => {
+        setSigningIn(false);
+      });
   }, []);
 
   const signOutUser = useCallback(async () => {

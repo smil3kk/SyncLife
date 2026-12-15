@@ -31,6 +31,8 @@ import {
   getChoreDueCountdown,
   GUEST_SPRINT_CHECKLIST,
 } from '../../utils/choresHelpers';
+import { ChoresListSkeleton } from '../common/ViewSkeleton';
+import { EmptyState } from '../common/EmptyState';
 
 type ChoresFilterTab = 'today' | 'all' | 'mine';
 
@@ -564,135 +566,148 @@ export function ChoresView({
       {/* ================================================================= */}
       {/* 3. SMART ROTATION CHORE CARDS                                     */}
       {/* ================================================================= */}
-      {chores.length === 0 ? (
-        <div className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-8 text-center space-y-3">
-          <p className="text-sm font-medium text-[var(--text-primary)]">
-            Lista obowiązków domowych jest pusta
-          </p>
-          <button
-            type="button"
-            onClick={() => void onSeedDefaultChores()}
-            className="inline-flex min-h-[42px] items-center gap-1.5 rounded-xl bg-[var(--accent-solid)] px-4 py-2 text-xs font-semibold text-[var(--accent-solid-text)]"
-          >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>Wczytaj 5 gotowych zadań dla mieszkania</span>
-          </button>
-        </div>
+      {!choresLoaded ? (
+        <ChoresListSkeleton />
+      ) : chores.length === 0 ? (
+        <EmptyState
+          icon={Sparkles}
+          tone="indigo"
+          title="Lista obowiązków domowych jest pusta"
+          description="Dodaj pierwsze cykliczne zadanie albo wczytaj gotowy zestaw dla Waszego mieszkania."
+          action={{
+            label: 'Dodaj pierwszy obowiązek',
+            icon: Plus,
+            onClick: () => setShowAddForm(true),
+          }}
+          secondaryAction={{
+            label: 'Wczytaj 5 gotowych zadań',
+            icon: Sparkles,
+            onClick: () => void onSeedDefaultChores(),
+          }}
+        />
       ) : filteredChores.length === 0 ? (
-        <div className="rounded-2xl border border-emerald-500/25 bg-emerald-500/8 p-8 text-center">
-          <p className="text-sm font-semibold text-emerald-200">
-            Wszystko na dziś jest już ogarnięte!
-          </p>
-          <p className="mt-1 text-xs text-[var(--text-secondary)]">
-            Przełącz na „Wszystkie cykliczne”, aby podejrzeć kolejne terminy lub odhaczyć coś z wyprzedzeniem.
-          </p>
-        </div>
+        <EmptyState
+          icon={Check}
+          tone="emerald"
+          title="Wszystko na dziś jest już ogarnięte!"
+          description="Przełącz na wszystkie obowiązki cykliczne, aby podejrzeć kolejne terminy lub odhaczyć zadanie z wyprzedzeniem."
+          action={{
+            label: 'Pokaż wszystkie obowiązki',
+            onClick: () => setActiveTab('all'),
+          }}
+        />
       ) : (
         <div className="grid gap-3.5 sm:grid-cols-2">
-          {filteredChores.map((chore) => {
-            const due = getChoreDueCountdown(chore.nextDueDate);
-            const isAssignedToMe = chore.assignedToUid === currentUserId;
+          <AnimatePresence initial={false}>
+            {filteredChores.map((chore) => {
+              const due = getChoreDueCountdown(chore.nextDueDate);
+              const isAssignedToMe = chore.assignedToUid === currentUserId;
 
-            return (
-              <article
-                key={chore.id}
-                className={`flex flex-col justify-between rounded-2xl border bg-[var(--bg-card)] p-4 space-y-3.5 ${
-                  due.tone === 'overdue'
-                    ? 'border-rose-500/35'
-                    : due.tone === 'today'
-                      ? 'border-amber-400/35'
-                      : 'border-[var(--border-subtle)]'
-                }`}
-              >
-                <div className="space-y-2">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <h3 className="text-sm font-semibold text-[var(--text-primary)]">
-                        {chore.title}
-                      </h3>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
-                        <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2 py-0.5 text-[var(--text-secondary)]">
-                          {chore.room}
-                        </span>
-                        <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2 py-0.5 text-[var(--text-secondary)]">
-                          {chore.frequency}
-                        </span>
-                        <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-mono font-semibold text-[var(--accent)] tabular-nums">
-                          +{chore.effortPoints} pkt
-                        </span>
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteChore(chore.id)}
-                      aria-label={`Usuń zadanie ${chore.title}`}
-                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-rose-500/10 hover:text-rose-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-
-                  {/* Countdown + Rotation + Assignee */}
-                  <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
-                    <span
-                      className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-semibold ${
-                        due.tone === 'overdue'
-                          ? 'bg-rose-500/18 text-rose-300'
-                          : due.tone === 'today'
-                            ? 'bg-amber-500/18 text-amber-200'
-                            : 'bg-emerald-500/15 text-emerald-300'
-                      }`}
-                    >
-                      <Clock className="h-3 w-3" />
-                      {due.label}
-                    </span>
-
-                    <span className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 px-2 py-0.5 text-[var(--text-secondary)]">
-                      <RefreshCw className="h-2.5 w-2.5 text-[var(--accent)]" />
-                      {chore.rotationMode}
-                    </span>
-
-                    <span
-                      className={`rounded-lg px-2 py-0.5 font-medium ${
-                        isAssignedToMe
-                          ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                          : 'bg-[var(--bg-canvas)]/70 text-[var(--text-secondary)]'
-                      }`}
-                    >
-                      Kolej: {chore.assignedToName}
-                      {isAssignedToMe ? ' (Ty)' : ''}
-                    </span>
-                  </div>
-
-                  {chore.lastCompletedByName && (
-                    <p className="text-[11px] text-[var(--text-muted)]">
-                      Ostatnio: {chore.lastCompletedByName}
-                      {chore.lastDoneAt ? ` · ${chore.lastDoneAt}` : ''}
-                    </p>
-                  )}
-                </div>
-
-                <motion.button
-                  type="button"
-                  whileTap={{ scale: 0.98 }}
-                  onClick={() => void handleCompleteTap(chore)}
-                  className={`flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
-                    due.isDueOrOverdue
-                      ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-text)] hover:opacity-90'
-                      : 'border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-border)]'
+              return (
+                <motion.article
+                  key={chore.id}
+                  initial={{ opacity: 0, y: 6 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, scale: 0.98 }}
+                  transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                  className={`flex flex-col justify-between rounded-2xl border bg-[var(--bg-card)] p-4 space-y-3.5 ${
+                    due.tone === 'overdue'
+                      ? 'border-rose-500/35'
+                      : due.tone === 'today'
+                        ? 'border-amber-400/35'
+                        : 'border-[var(--border-subtle)]'
                   }`}
                 >
-                  <Check className="h-4 w-4" strokeWidth={2.4} />
-                  <span>
-                    {due.isDueOrOverdue
-                      ? `Zrobione (+${chore.effortPoints} pkt)`
-                      : `Zrób wcześniej (+${chore.effortPoints} pkt)`}
-                  </span>
-                </motion.button>
-              </article>
-            );
-          })}
+                  <div className="space-y-2">
+                    <div className="flex items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <h3 className="text-sm font-semibold text-[var(--text-primary)]">
+                          {chore.title}
+                        </h3>
+                        <div className="mt-1.5 flex flex-wrap items-center gap-1.5 text-[11px]">
+                          <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2 py-0.5 text-[var(--text-secondary)]">
+                            {chore.room}
+                          </span>
+                          <span className="rounded-md border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 px-2 py-0.5 text-[var(--text-secondary)]">
+                            {chore.frequency}
+                          </span>
+                          <span className="rounded-md bg-[var(--accent-soft)] px-2 py-0.5 font-mono font-semibold text-[var(--accent)] tabular-nums">
+                            +{chore.effortPoints} pkt
+                          </span>
+                        </div>
+                      </div>
+
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteChore(chore.id)}
+                        aria-label={`Usuń zadanie ${chore.title}`}
+                        className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-rose-500/10 hover:text-rose-400"
+                      >
+                        <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" strokeWidth={1.75} />
+                      </button>
+                    </div>
+
+                    {/* Countdown + Rotation + Assignee */}
+                    <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-lg px-2 py-0.5 font-semibold ${
+                          due.tone === 'overdue'
+                            ? 'bg-rose-500/18 text-rose-300'
+                            : due.tone === 'today'
+                              ? 'bg-amber-500/18 text-amber-200'
+                              : 'bg-emerald-500/15 text-emerald-300'
+                        }`}
+                      >
+                        <Clock className="h-3 w-3" strokeWidth={1.75} />
+                        {due.label}
+                      </span>
+
+                      <span className="inline-flex items-center gap-1 rounded-lg border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 px-2 py-0.5 text-[var(--text-secondary)]">
+                        <RefreshCw className="h-2.5 w-2.5 text-[var(--accent)]" strokeWidth={1.75} />
+                        {chore.rotationMode}
+                      </span>
+
+                      <span
+                        className={`rounded-lg px-2 py-0.5 font-medium ${
+                          isAssignedToMe
+                            ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                            : 'bg-[var(--bg-canvas)]/70 text-[var(--text-secondary)]'
+                        }`}
+                      >
+                        Kolej: {chore.assignedToName}
+                        {isAssignedToMe ? ' (Ty)' : ''}
+                      </span>
+                    </div>
+
+                    {chore.lastCompletedByName && (
+                      <p className="text-[11px] text-[var(--text-muted)]">
+                        Ostatnio: {chore.lastCompletedByName}
+                        {chore.lastDoneAt ? ` · ${chore.lastDoneAt}` : ''}
+                      </p>
+                    )}
+                  </div>
+
+                  <motion.button
+                    type="button"
+                    whileTap={{ scale: 0.98 }}
+                    onClick={() => void handleCompleteTap(chore)}
+                    className={`flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${
+                      due.isDueOrOverdue
+                        ? 'bg-[var(--accent-solid)] text-[var(--accent-solid-text)] hover:opacity-90'
+                        : 'border border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent-border)]'
+                    }`}
+                  >
+                    <Check className="h-4 w-4" strokeWidth={1.75} />
+                    <span>
+                      {due.isDueOrOverdue
+                        ? `Zrobione (+${chore.effortPoints} pkt)`
+                        : `Zrób wcześniej (+${chore.effortPoints} pkt)`}
+                    </span>
+                  </motion.button>
+                </motion.article>
+              );
+            })}
+          </AnimatePresence>
         </div>
       )}
 
@@ -720,17 +735,17 @@ export function ChoresView({
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 20 }}
               transition={{ duration: 0.2 }}
-              className="relative z-10 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl sm:rounded-3xl"
+              className="obsidian-modal relative z-10 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl"
             >
               <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
                 <div className="flex items-center gap-2.5">
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 text-amber-300">
-                    <Timer className="h-5 w-5" />
+                  <span className="obsidian-icon-box flex h-9 w-9 items-center justify-center rounded-lg text-amber-400">
+                    <Timer className="h-5 w-5" strokeWidth={1.75} />
                   </span>
                   <div>
                     <h3
                       id="guest-sprint-title"
-                      className="text-base font-semibold text-[var(--text-primary)]"
+                      className="text-base font-semibold tracking-tight text-[var(--text-primary)]"
                     >
                       Szybkie 15 minut przed gośćmi
                     </h3>
@@ -859,7 +874,7 @@ export function ChoresView({
                                 : 'border-[var(--border-strong)] text-transparent'
                             }`}
                           >
-                            <Check className="h-3.5 w-3.5" strokeWidth={2.6} />
+                            <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
                           </span>
                         </button>
                       </li>

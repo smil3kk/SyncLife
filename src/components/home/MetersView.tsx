@@ -25,7 +25,7 @@ import {
   formatPolishMonthLabel,
   getCurrentMonthKey,
 } from '../../utils/metersHelpers';
-import { compressImageForVision } from '../../lib/gemini';
+import { compressImageForVision } from '../../services/aiService';
 
 interface MetersViewProps {
   readings: MonthlyMeterReading[];

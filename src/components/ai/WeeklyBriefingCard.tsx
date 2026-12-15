@@ -3,6 +3,7 @@ import {
   CalendarCheck,
   Cat,
   ChefHat,
+  KeyRound,
   Loader2,
   Mic,
   RefreshCw,
@@ -10,6 +11,9 @@ import {
   Wallet,
 } from 'lucide-react';
 import type { WeeklyBriefingCache } from '../../types/synclife';
+import { useAiKey } from '../../context/AiKeyContext';
+import { isMissingApiKeyError } from '../../services/aiService';
+import { AiContentSkeleton } from '../common/ViewSkeleton';
 
 interface WeeklyBriefingCardProps {
   briefing: WeeklyBriefingCache | null | undefined;
@@ -22,6 +26,7 @@ export function WeeklyBriefingCard({
   onRefreshBriefing,
   onOpenVoiceAssistant,
 }: WeeklyBriefingCardProps) {
+  const { hasApiKey, openApiKeyModal } = useAiKey();
   const [refreshing, setRefreshing] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -31,11 +36,23 @@ export function WeeklyBriefingCard({
     try {
       await onRefreshBriefing();
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Nie udało się wygenerować planu tygodnia.'
-      );
+      if (isMissingApiKeyError(err)) {
+        setError(err.message);
+        openApiKeyModal({
+          reason:
+            'Aby wygenerować tygodniowy plan AI „Ogarnij nam tydzień”, dodaj swój własny klucz Gemini API.',
+          onKeySaved: () => {
+            setError(null);
+            void handleRefresh();
+          },
+        });
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się wygenerować planu tygodnia.'
+        );
+      }
     } finally {
       setRefreshing(false);
     }
@@ -81,21 +98,21 @@ export function WeeklyBriefingCard({
   return (
     <section
       aria-labelledby="ai-weekly-briefing-heading"
-      className="rounded-2xl border border-[var(--accent-border)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4"
+      className="obsidian-card rounded-2xl border-[var(--accent-border)] p-4 sm:p-5 space-y-4"
     >
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex items-start gap-2.5 min-w-0">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
-            <Sparkles className="h-4 w-4" />
+          <div className="obsidian-icon-box flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--accent)]">
+            <Sparkles className="h-4 w-4" strokeWidth={1.75} />
           </div>
           <div className="min-w-0">
             <h2
               id="ai-weekly-briefing-heading"
-              className="text-sm font-semibold text-[var(--text-primary)]"
+              className="text-sm font-semibold tracking-tight text-[var(--text-primary)]"
             >
               AI: Ogarnij nam tydzień
             </h2>
-            <p className="mt-0.5 text-[11px] text-[var(--text-muted)]">
+            <p className="mt-0.5 text-[11px] text-[var(--text-muted)] tabular-nums">
               {briefing
                 ? `Zaktualizowano: ${briefing.updatedAtLabel} (${briefing.generatedByName}) · Wspólny podgląd dla obojga`
                 : 'Jedno kliknięcie — Gemini przeanalizuje grafik, budżet, lodówkę, kota i egzaminy.'}
@@ -107,9 +124,9 @@ export function WeeklyBriefingCard({
           <button
             type="button"
             onClick={onOpenVoiceAssistant}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--accent)]"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-surface)] px-3 text-xs font-semibold text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]"
           >
-            <Mic className="h-3.5 w-3.5 text-[var(--accent)]" />
+            <Mic className="h-4 w-4 text-[var(--accent)]" strokeWidth={1.75} />
             <span>Asystent AI</span>
           </button>
 
@@ -117,12 +134,12 @@ export function WeeklyBriefingCard({
             type="button"
             disabled={refreshing}
             onClick={() => void handleRefresh()}
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 text-xs font-semibold text-white transition-opacity hover:opacity-90 disabled:opacity-60"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl bg-[var(--accent-solid)] px-3.5 text-xs font-semibold text-[var(--accent-solid-text)] transition-opacity hover:opacity-90 disabled:opacity-60"
           >
             {refreshing ? (
-              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+              <Loader2 className="h-4 w-4 animate-spin" strokeWidth={1.75} />
             ) : (
-              <RefreshCw className="h-3.5 w-3.5" />
+              <RefreshCw className="h-4 w-4" strokeWidth={1.75} />
             )}
             <span>
               {refreshing
@@ -135,13 +152,35 @@ export function WeeklyBriefingCard({
         </div>
       </div>
 
+      {!hasApiKey && !error && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs text-amber-200">
+          <span>Dodaj swój klucz Gemini API, aby generować plan tygodnia AI.</span>
+          <button
+            type="button"
+            onClick={() =>
+              openApiKeyModal({
+                reason:
+                  'Aby uruchomić „AI: Ogarnij nam tydzień”, dodaj swój klucz Gemini API.',
+                onKeySaved: () => void handleRefresh(),
+              })
+            }
+            className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/30"
+          >
+            <KeyRound className="h-3 w-3" />
+            <span>Dodaj klucz API</span>
+          </button>
+        </div>
+      )}
+
       {error && (
         <div className="rounded-xl border border-rose-500/35 bg-rose-500/12 px-3 py-2 text-xs text-rose-200">
           {error}
         </div>
       )}
 
-      {briefing ? (
+      {refreshing ? (
+        <AiContentSkeleton label="Gemini AI układa plan tygodnia na podstawie danych domu..." />
+      ) : briefing ? (
         <div className="grid gap-3 sm:grid-cols-2">
           {tiles.map((tile) => {
             const Icon = tile.icon;

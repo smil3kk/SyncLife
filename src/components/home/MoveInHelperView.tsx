@@ -33,9 +33,10 @@ import {
 import {
   compressImageForVision,
   generateInteriorIdeasWithGemini,
-  isGeminiConfigured,
+  isMissingApiKeyError,
   type CompressedImagePayload,
-} from '../../lib/gemini';
+} from '../../services/aiService';
+import { useAiKey } from '../../context/AiKeyContext';
 
 type MoveInSubTab = 'interior-ai' | 'deposit';
 
@@ -62,6 +63,7 @@ export function MoveInHelperView({
   onAddWishlistItem,
   onNavigateWishlist,
 }: MoveInHelperViewProps) {
+  const { hasApiKey, openApiKeyModal } = useAiKey();
   const [subTab, setSubTab] = useState<MoveInSubTab>('interior-ai');
 
   // --- Sub-tab 1: "AI Pomysł na kąt" state ---
@@ -147,11 +149,20 @@ export function MoveInHelperView({
       });
       setIdeas(res);
     } catch (err) {
-      setInteriorError(
-        err instanceof Error
-          ? err.message
-          : 'Nie udało się wygenerować pomysłów aranżacji AI.'
-      );
+      if (isMissingApiKeyError(err)) {
+        setInteriorError(err.message);
+        openApiKeyModal({
+          reason:
+            'Aby uruchomić „AI Pomysł na kąt”, dodaj swój własny klucz Gemini API.',
+          onKeySaved: () => setInteriorError(null),
+        });
+      } else {
+        setInteriorError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się wygenerować pomysłów aranżacji AI.'
+        );
+      }
     } finally {
       setGeneratingIdeas(false);
     }
@@ -309,13 +320,27 @@ export function MoveInHelperView({
               </div>
             </div>
 
-            {!isGeminiConfigured && (
-              <div className="flex items-start gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                <span>
-                  Dodaj <code className="font-mono">VITE_GEMINI_API_KEY</code> w{' '}
-                  <code className="font-mono">.env</code>, aby generować aranżacje wnętrza na podstawie zdjęcia.
-                </span>
+            {!hasApiKey && (
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs text-amber-200">
+                <div className="flex items-start gap-2 min-w-0">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                  <span>
+                    Dodaj swój klucz Gemini API, aby generować aranżacje wnętrza na podstawie zdjęcia.
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() =>
+                    openApiKeyModal({
+                      reason:
+                        'Dodaj swój klucz Gemini API, aby uruchomić „AI Pomysł na kąt”.',
+                      onKeySaved: () => setInteriorError(null),
+                    })
+                  }
+                  className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/30"
+                >
+                  <span>Dodaj klucz API</span>
+                </button>
               </div>
             )}
 
@@ -612,7 +637,7 @@ export function MoveInHelperView({
                           : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-transparent'
                       }`}
                     >
-                      <Check className="h-3.5 w-3.5" strokeWidth={2.6} />
+                      <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
                     </span>
                     <span
                       className={`text-sm ${

@@ -345,33 +345,31 @@ export function HomePetPage({
               <motion.button
                 key={tile.id}
                 type="button"
-                whileTap={{ scale: 0.98 }}
+                whileTap={{ scale: 0.985 }}
                 onClick={() => setActiveSection(tile.id)}
-                className={`group flex min-h-[152px] flex-col justify-between rounded-2xl border bg-[var(--bg-card)] p-4 text-left transition-colors sm:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] ${
-                  isAlert
-                    ? 'border-rose-500/35 hover:border-rose-400/55'
-                    : 'border-[var(--border-subtle)] hover:border-[var(--border-strong)]'
+                className={`obsidian-card-interactive group flex min-h-[152px] flex-col justify-between rounded-2xl p-4 text-left sm:p-5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] ${
+                  isAlert ? 'border-rose-500/30 hover:border-rose-400/50' : ''
                 }`}
               >
                 <div className="flex items-start justify-between gap-2">
                   <div
-                    className={`flex h-11 w-11 shrink-0 items-center justify-center rounded-xl transition-colors ${
+                    className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border transition-colors ${
                       isAlert
-                        ? 'bg-rose-500/15 text-rose-400'
-                        : 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        ? 'border-rose-500/25 bg-rose-500/12 text-rose-400'
+                        : 'obsidian-icon-box text-[var(--accent)]'
                     }`}
                   >
-                    <Icon className="h-5 w-5" />
+                    <Icon className="h-5 w-5" strokeWidth={1.75} />
                   </div>
 
                   {tile.badge && (
                     <span
-                      className={`max-w-[115px] truncate rounded-lg px-2 py-0.5 text-[10px] font-semibold ${
+                      className={`max-w-[115px] truncate rounded-lg px-2 py-0.5 text-[11px] font-semibold tabular-nums ${
                         tile.badgeTone === 'alert'
                           ? 'bg-rose-500/15 text-rose-300'
                           : tile.badgeTone === 'accent'
                             ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                            : 'border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/70 text-[var(--text-secondary)]'
+                            : 'border border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-secondary)]'
                       }`}
                     >
                       {tile.badge}
@@ -380,10 +378,10 @@ export function HomePetPage({
                 </div>
 
                 <div className="mt-4 min-w-0">
-                  <h3 className="text-sm font-semibold leading-snug text-[var(--text-primary)] sm:text-base">
+                  <h3 className="text-sm font-semibold leading-snug tracking-tight text-[var(--text-primary)] sm:text-base">
                     {tile.title}
                   </h3>
-                  <p className="mt-1 line-clamp-2 text-xs leading-snug text-[var(--text-secondary)]">
+                  <p className="mt-1 line-clamp-2 text-xs leading-snug text-[var(--text-secondary)] tabular-nums">
                     {tile.subtitle}
                   </p>
                 </div>
@@ -404,13 +402,13 @@ export function HomePetPage({
         <button
           type="button"
           onClick={() => setActiveSection(null)}
-          className="inline-flex min-h-[44px] shrink-0 items-center gap-2 rounded-xl border border-[var(--border-subtle)] bg-[var(--bg-card)] px-3.5 py-2 text-sm font-medium text-[var(--text-primary)] transition-colors hover:border-[var(--border-strong)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+          className="obsidian-card-interactive inline-flex min-h-[42px] shrink-0 items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-medium text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4" strokeWidth={1.75} />
           <span>Wróć</span>
         </button>
         <div className="min-w-0">
-          <h2 className="truncate text-base font-semibold text-[var(--text-primary)]">
+          <h2 className="truncate text-base font-semibold tracking-tight text-[var(--text-primary)]">
             {activeTileMeta?.title}
           </h2>
           <p className="text-xs text-[var(--text-secondary)]">Dom i Kot</p>

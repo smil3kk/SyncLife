@@ -45,6 +45,7 @@ import {
   type VaultCategoryTab,
 } from '../../utils/vaultHelpers';
 import { formatPolishDateKey } from '../../utils/petCareHelpers';
+import { EmptyState } from '../common/EmptyState';
 
 type VaultNotesSubView = 'vault' | 'notes';
 
@@ -474,23 +475,17 @@ export function VaultNotesView({
 
           {/* Documents Grid */}
           {filteredDocuments.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card)] p-8 text-center">
-              <FolderLock className="mx-auto h-8 w-8 text-[var(--text-muted)]" />
-              <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">
-                Brak dokumentów w tej kategorii
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Wrzuć skan umowy najmu, paragon za pralkę lub zdjęcie książeczki zdrowia kota.
-              </p>
-              <button
-                type="button"
-                onClick={handleOpenAddDoc}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]/50"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Dodaj pierwszy dokument
-              </button>
-            </div>
+            <EmptyState
+              icon={FolderLock}
+              tone="indigo"
+              title="Brak dokumentów w tej kategorii"
+              description="Wrzuć skan umowy najmu, paragon za sprzęt AGD lub zdjęcie książeczki zdrowia kota."
+              action={{
+                label: 'Dodaj pierwszy dokument',
+                icon: Plus,
+                onClick: handleOpenAddDoc,
+              }}
+            />
           ) : (
             <div className="grid gap-3.5 sm:grid-cols-2">
               {filteredDocuments.map((doc) => {
@@ -711,25 +706,41 @@ export function VaultNotesView({
 
           {/* Notes 2-column responsive grid (1 col on narrow phones) */}
           {visibleNotes.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card)] p-8 text-center">
-              <StickyNote className="mx-auto h-8 w-8 text-[var(--text-muted)]" />
-              <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">
-                {noteQuery.trim()
+            <EmptyState
+              icon={noteQuery.trim() ? Search : StickyNote}
+              tone={noteQuery.trim() ? 'amber' : 'indigo'}
+              title={
+                noteQuery.trim()
                   ? `Brak notatek pasujących do „${noteQuery.trim()}”`
-                  : 'Brak notatek w tej kategorii'}
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Zapisz tutaj hasło do Wi-Fi, kod do domofonu, numer konta właściciela albo listę filmów na wieczór.
-              </p>
-              <button
-                type="button"
-                onClick={openCreateNoteModal}
-                className="mt-4 inline-flex items-center gap-1.5 rounded-xl border border-[var(--border-strong)] bg-[var(--bg-elevated)] px-3.5 py-2 text-xs font-semibold text-[var(--text-primary)] hover:border-[var(--accent)]/50"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                Dodaj notatkę
-              </button>
-            </div>
+                  : 'Brak notatek w tej kategorii'
+              }
+              description={
+                noteQuery.trim()
+                  ? 'Sprawdź pisownię albo wyczyść wyszukiwanie, aby zobaczyć wszystkie wspólne notatki.'
+                  : 'Zapisz tutaj hasło do Wi-Fi, kod do domofonu, numer konta właściciela albo listę filmów na wieczór.'
+              }
+              action={
+                noteQuery.trim()
+                  ? {
+                      label: 'Wyczyść wyszukiwanie',
+                      onClick: () => setNoteQuery(''),
+                    }
+                  : {
+                      label: 'Dodaj notatkę',
+                      icon: Plus,
+                      onClick: openCreateNoteModal,
+                    }
+              }
+              secondaryAction={
+                noteQuery.trim()
+                  ? {
+                      label: 'Dodaj notatkę',
+                      icon: Plus,
+                      onClick: openCreateNoteModal,
+                    }
+                  : undefined
+              }
+            />
           ) : (
             <div className="grid gap-3.5 sm:grid-cols-2">
               {visibleNotes.map((note) => {
@@ -940,18 +951,18 @@ export function VaultNotesView({
           aria-label="Dodaj dokument do Teczki"
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center"
         >
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-5 shadow-2xl">
+          <div className="obsidian-modal max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl p-5 sm:rounded-2xl">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">
+              <h3 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
                 Dodaj dokument do Teczki
               </h3>
               <button
                 type="button"
                 onClick={() => setAddDocOpen(false)}
                 aria-label="Zamknij okno"
-                className="rounded-xl p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="rounded-xl p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -1124,18 +1135,18 @@ export function VaultNotesView({
           aria-label={editingNoteId ? 'Edytuj notatkę' : 'Nowa wspólna notatka'}
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/70 p-3 backdrop-blur-sm sm:items-center"
         >
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-5 shadow-2xl">
+          <div className="obsidian-modal max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl p-5 sm:rounded-2xl">
             <div className="flex items-center justify-between gap-3">
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">
+              <h3 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
                 {editingNoteId ? 'Edytuj wspólną notatkę' : 'Nowa wspólna notatka'}
               </h3>
               <button
                 type="button"
                 onClick={() => setNoteModalOpen(false)}
                 aria-label="Zamknij okno"
-                className="rounded-xl p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+                className="rounded-xl p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" strokeWidth={1.75} />
               </button>
             </div>
 

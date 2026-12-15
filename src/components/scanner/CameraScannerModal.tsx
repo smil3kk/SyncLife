@@ -22,12 +22,13 @@ import type {
 import {
   analyzeImageWithGemini,
   compressImageForVision,
-  isGeminiConfigured,
+  isMissingApiKeyError,
   type AiScannerMode,
   type CompressedImagePayload,
   type ScannedProductItem,
   type ScannedReceiptResult,
-} from '../../lib/gemini';
+} from '../../services/aiService';
+import { useAiKey } from '../../context/AiKeyContext';
 import {
   lookupOpenFoodFactsBarcode,
   sanitizeBarcode,
@@ -42,6 +43,7 @@ import {
 } from '../../utils/shoppingHelpers';
 import type { DirectPantryInput } from '../../services/syncLifeFirestore';
 import type { AddShoppingOptions } from '../../pages/ShoppingPage';
+import { AiContentSkeleton } from '../common/ViewSkeleton';
 
 export type ScannerTab = 'barcode' | 'ai';
 
@@ -118,6 +120,7 @@ export function CameraScannerModal({
   onUpsertPantryItems,
   onAddExpense,
 }: CameraScannerModalProps) {
+  const { hasApiKey, openApiKeyModal } = useAiKey();
   const rawDomId = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const html5ReaderId = `synclife-barcode-reader-${rawDomId}`;
 
@@ -479,8 +482,6 @@ export function CameraScannerModal({
     payload: CompressedImagePayload,
     modeToUse: AiScannerMode
   ) => {
-    if (!isGeminiConfigured) return;
-
     setAnalyzingAi(true);
     setAiError(null);
     setScannedItems(null);
@@ -497,11 +498,23 @@ export function CameraScannerModal({
         setScannedItems(outcome.items);
       }
     } catch (err) {
-      setAiError(
-        err instanceof Error
-          ? err.message
-          : 'Nie udało się przeanalizować zdjęcia.'
-      );
+      if (isMissingApiKeyError(err)) {
+        setAiError(err.message);
+        openApiKeyModal({
+          reason:
+            'Aby rozpoznać produkt, listę lub paragon ze zdjęcia przez Skaner AI, dodaj swój własny klucz Gemini API.',
+          onKeySaved: () => {
+            setAiError(null);
+            void runGeminiOnCompressed(payload, modeToUse);
+          },
+        });
+      } else {
+        setAiError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się przeanalizować zdjęcia.'
+        );
+      }
     } finally {
       setAnalyzingAi(false);
     }
@@ -515,9 +528,7 @@ export function CameraScannerModal({
     try {
       const compressed = await compressImageForVision(file);
       setCompressedImage(compressed);
-      if (isGeminiConfigured) {
-        await runGeminiOnCompressed(compressed, aiMode);
-      }
+      await runGeminiOnCompressed(compressed, aiMode);
     } catch (err) {
       setAiError(
         err instanceof Error ? err.message : 'Nie udało się wczytać zdjęcia.'
@@ -633,14 +644,14 @@ export function CameraScannerModal({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.98 }}
             transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-            className="relative z-10 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl sm:rounded-3xl"
+            className="obsidian-modal relative z-10 flex max-h-[92vh] w-full max-w-lg flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl"
           >
             {/* Header */}
             <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
               <div>
                 <h2
                   id="camera-scanner-title"
-                  className="text-base font-semibold text-[var(--text-primary)]"
+                  className="text-base font-semibold tracking-tight text-[var(--text-primary)]"
                 >
                   Skaner
                 </h2>
@@ -652,9 +663,9 @@ export function CameraScannerModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Zamknij skaner"
-                className="flex h-11 w-11 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-white/[0.05] hover:text-[var(--text-primary)]"
+                className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -741,16 +752,19 @@ export function CameraScannerModal({
                         )}
 
                         {cameraStarting && (
-                          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-xs text-[var(--text-secondary)]">
-                            <Loader2 className="h-6 w-6 animate-spin text-[var(--accent)]" />
-                            <span className="mt-2">Uruchamianie tylnego aparatu...</span>
+                          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#09090B]/90 p-5 text-xs text-[var(--text-secondary)]">
+                            <div className="h-24 w-56 rounded-2xl obsidian-skeleton" />
+                            <span className="font-medium">Uruchamianie tylnego aparatu...</span>
                           </div>
                         )}
 
                         {lookingUpBarcode && (
-                          <div className="absolute inset-0 flex flex-col items-center justify-center bg-black/80 text-xs text-[var(--text-primary)]">
-                            <Loader2 className="h-6 w-6 animate-spin text-[var(--accent)]" />
-                            <span className="mt-2">
+                          <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-[#09090B]/92 p-5 text-xs text-[var(--text-primary)]">
+                            <div className="w-full max-w-xs space-y-2.5">
+                              <div className="h-4 w-44 mx-auto rounded-lg obsidian-skeleton" />
+                              <div className="h-3 w-32 mx-auto rounded-md obsidian-skeleton" />
+                            </div>
+                            <span className="text-[var(--text-secondary)]">
                               Szukanie produktu w Open Food Facts...
                             </span>
                           </div>
@@ -1023,7 +1037,7 @@ export function CameraScannerModal({
                               setAiMode(m.id);
                               setScannedItems(null);
                               setScannedReceipt(null);
-                              if (compressedImage && isGeminiConfigured) {
+                              if (compressedImage && hasApiKey) {
                                 void runGeminiOnCompressed(compressedImage, m.id);
                               }
                             }}
@@ -1044,20 +1058,36 @@ export function CameraScannerModal({
                     </p>
                   </div>
 
-                  {/* Missing API key graceful Polish warning */}
-                  {!isGeminiConfigured && (
+                  {/* Missing API key graceful Polish warning + quick BYOK modal trigger */}
+                  {!hasApiKey && (
                     <div
                       role="status"
-                      className="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs leading-relaxed text-amber-200"
+                      className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs leading-relaxed text-amber-200"
                     >
-                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                      <span>
-                        Brak skonfigurowanego klucza{' '}
-                        <code className="font-mono">VITE_GEMINI_API_KEY</code> w pliku{' '}
-                        <code className="font-mono">.env</code>. Wklej klucz z Google AI
-                        Studio, aby uruchomić rozpoznawanie obrazu Gemini. Wgrywanie
-                        zdjęć z galerii i aparat działają poniżej.
-                      </span>
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                        <span>
+                          Dodaj swój klucz Gemini API, aby uruchomić rozpoznawanie obrazu AI. Aparat i galeria działają poniżej.
+                        </span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          openApiKeyModal({
+                            reason:
+                              'Dodaj swój klucz Gemini API, aby uruchomić Skaner AI (produkty, lodówka, paragony).',
+                            onKeySaved: () => {
+                              setAiError(null);
+                              if (compressedImage) {
+                                void runGeminiOnCompressed(compressedImage, aiMode);
+                              }
+                            },
+                          })
+                        }
+                        className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/30"
+                      >
+                        <span>Dodaj klucz API</span>
+                      </button>
                     </div>
                   )}
 
@@ -1129,7 +1159,7 @@ export function CameraScannerModal({
                         </div>
                       </div>
 
-                      {isGeminiConfigured && !analyzingAi && (
+                      {!analyzingAi && (
                         <button
                           type="button"
                           onClick={() =>
@@ -1145,10 +1175,7 @@ export function CameraScannerModal({
                   )}
 
                   {analyzingAi && (
-                    <div className="flex items-center justify-center gap-2.5 rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 py-8 text-xs text-[var(--text-secondary)]">
-                      <Loader2 className="h-5 w-5 animate-spin text-[var(--accent)]" />
-                      <span>Gemini AI odczytuje produkty ze zdjęcia...</span>
-                    </div>
+                    <AiContentSkeleton label="Gemini AI odczytuje produkty ze zdjęcia..." />
                   )}
 
                   {aiError && (
@@ -1208,7 +1235,7 @@ export function CameraScannerModal({
                                       : 'border-[var(--border-strong)] bg-[var(--bg-card)] text-transparent'
                                   }`}
                                 >
-                                  <Check className="h-3.5 w-3.5" strokeWidth={2.6} />
+                                  <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
                                 </button>
 
                                 <input

@@ -22,6 +22,7 @@ import {
   Users,
   X,
 } from 'lucide-react';
+import { AnimatePresence, motion } from 'framer-motion';
 import type {
   GymLog,
   GymWorkoutTag,
@@ -42,6 +43,7 @@ import type {
 } from '../services/syncLifeFirestore';
 import { StudyExamsSection } from '../components/plan/StudyExamsSection';
 import { GymFitnessSection } from '../components/plan/GymFitnessSection';
+import { EmptyState } from '../components/common/EmptyState';
 import {
   buildPartnerGymProgress,
 } from '../utils/studentLifestyleHelpers';
@@ -658,18 +660,18 @@ export function PlanPage({
       {/* ================================================================= */}
       {/* TOP BAR: ISO WEEK PARITY BADGE + FREE TIME FINDER + QUICK TOOLS   */}
       {/* ================================================================= */}
-      <section className="rounded-2xl border border-[var(--border-subtle)] bg-[var(--bg-card)] p-4 sm:p-5 space-y-4">
+      <section className="obsidian-card rounded-2xl p-4 sm:p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="text-base font-semibold text-[var(--text-primary)]">
+              <h1 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
                 Plan · SyncWork
               </h1>
               {/* ISO Week Parity Badge */}
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-sky-400/35 bg-sky-500/12 px-2.5 py-0.5 text-xs font-semibold text-sky-300">
-                <Repeat className="h-3 w-3" />
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--accent-border)] bg-[var(--accent-soft)] px-2.5 py-0.5 text-xs font-semibold text-[var(--accent)] tabular-nums">
+                <Repeat className="h-3.5 w-3.5" strokeWidth={1.75} />
                 {currentWeekParityLabel}
-                <span className="font-mono text-[11px] opacity-80">
+                <span className="font-mono text-[11px] opacity-80 tabular-nums">
                   (tydz. {currentWeekNumber})
                 </span>
               </span>
@@ -685,13 +687,13 @@ export function PlanPage({
             onClick={() => setFreeTimeOpen((prev) => !prev)}
             className={`inline-flex min-h-[42px] items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-all sm:text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] ${
               freeTimeOpen
-                ? 'border border-emerald-400/50 bg-emerald-500/20 text-emerald-200'
-                : 'bg-emerald-500 text-[#04130C] shadow-sm hover:bg-emerald-400'
+                ? 'border border-emerald-400/40 bg-emerald-500/15 text-emerald-200'
+                : 'bg-emerald-500 text-[#04130C] hover:bg-emerald-400'
             }`}
           >
-            <Sparkles className="h-4 w-4 shrink-0" />
+            <Sparkles className="h-4 w-4 shrink-0" strokeWidth={1.75} />
             <span>Kiedy mamy wolne?</span>
-            <span className="rounded-full bg-black/20 px-1.5 py-0.5 font-mono text-[11px]">
+            <span className="rounded-full bg-black/20 px-1.5 py-0.5 font-mono text-[11px] tabular-nums">
               {freeTimeWindows.length}
             </span>
           </button>
@@ -702,9 +704,9 @@ export function PlanPage({
           <button
             type="button"
             onClick={() => openAddEventModal()}
-            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--accent)] px-3.5 py-1.5 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-xl bg-[var(--accent-solid)] px-3.5 py-1.5 text-xs font-semibold text-[var(--accent-solid-text)] transition-opacity hover:opacity-90"
           >
-            <Plus className="h-3.5 w-3.5" />
+            <Plus className="h-4 w-4" strokeWidth={1.75} />
             Dodaj wydarzenie
           </button>
 
@@ -1155,15 +1157,18 @@ export function PlanPage({
           )}
 
           {selectedDayEvents.length === 0 ? (
-            <div className="rounded-2xl border border-dashed border-[var(--border-strong)] bg-[var(--bg-card)] p-6 text-center">
-              <Home className="mx-auto h-7 w-7 text-emerald-400" />
-              <p className="mt-2 text-sm font-medium text-[var(--text-primary)]">
-                Wolny dzień — oboje w domu!
-              </p>
-              <p className="mt-1 text-xs text-[var(--text-secondary)]">
-                Brak zajęć i zmian w pracy na {formatPolishDayHeading(selectedDateKey).toLowerCase()}.
-              </p>
-            </div>
+            <EmptyState
+              icon={Home}
+              tone="emerald"
+              compact
+              title="Wolny dzień — brak zaplanowanych wydarzeń"
+              description={`Brak zajęć i zmian w pracy na ${formatPolishDayHeading(selectedDateKey).toLowerCase()}.`}
+              action={{
+                label: 'Dodaj wydarzenie',
+                icon: Plus,
+                onClick: () => openAddEventModal({ date: selectedDateKey }),
+              }}
+            />
           ) : (
             <div className="space-y-4">
               {/* Shared events banner */}
@@ -1368,85 +1373,110 @@ export function PlanPage({
 
           {/* Task list */}
           {activeTodos.length === 0 ? (
-            <p className="rounded-xl border border-dashed border-[var(--border-subtle)] py-6 text-center text-xs text-[var(--text-muted)]">
-              {todoScopeTab === 'shared'
-                ? 'Wszystkie wspólne zadania ogarnięte!'
-                : 'Brak prywatnych zadań. Są widoczne wyłącznie na Twoim koncie.'}
-            </p>
+            <EmptyState
+              icon={Check}
+              tone={todoScopeTab === 'shared' ? 'emerald' : 'indigo'}
+              compact
+              title={
+                todoScopeTab === 'shared'
+                  ? 'Wszystkie wspólne zadania ogarnięte!'
+                  : 'Brak prywatnych zadań'
+              }
+              description={
+                todoScopeTab === 'shared'
+                  ? 'Dodaj nowe zadanie, aby wspólnie pilnować rachunków, paczek i ważnych spraw.'
+                  : 'Prywatne zadania są widoczne wyłącznie na Twoim koncie.'
+              }
+              action={{
+                label: 'Utwórz pierwsze zadanie',
+                icon: Plus,
+                onClick: () => {
+                  const input = document.getElementById('plan-todo-input');
+                  input?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                  input?.focus();
+                },
+              }}
+            />
           ) : (
             <ul className="divide-y divide-[var(--border-subtle)]">
-              {activeTodos.map((todo) => {
-                const isOverdue = Boolean(
-                  !todo.completed && todo.dueDate && todo.dueDate < todayKey
-                );
-                const isDueToday = Boolean(
-                  !todo.completed && todo.dueDate && todo.dueDate === todayKey
-                );
+              <AnimatePresence initial={false}>
+                {activeTodos.map((todo) => {
+                  const isOverdue = Boolean(
+                    !todo.completed && todo.dueDate && todo.dueDate < todayKey
+                  );
+                  const isDueToday = Boolean(
+                    !todo.completed && todo.dueDate && todo.dueDate === todayKey
+                  );
 
-                return (
-                  <li
-                    key={todo.id}
-                    className="flex items-center justify-between gap-2 py-2.5"
-                  >
-                    <button
-                      type="button"
-                      onClick={() => void onToggleTodo(todo.id)}
-                      aria-pressed={todo.completed}
-                      className="flex min-h-[40px] min-w-0 flex-1 items-center gap-3 text-left"
+                  return (
+                    <motion.li
+                      key={todo.id}
+                      initial={{ opacity: 0, y: 6 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0, scale: 0.98 }}
+                      transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+                      className="flex items-center justify-between gap-2 py-2"
                     >
-                      <span
-                        className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
-                          todo.completed
-                            ? 'border-[var(--accent)] bg-[var(--accent)] text-[#0A0A0C]'
-                            : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-transparent'
-                        }`}
+                      <button
+                        type="button"
+                        onClick={() => void onToggleTodo(todo.id)}
+                        aria-pressed={todo.completed}
+                        className="flex min-h-[44px] min-w-0 flex-1 items-center gap-3 text-left"
                       >
-                        <Check className="h-3.5 w-3.5" strokeWidth={2.5} />
-                      </span>
-                      <div className="min-w-0">
-                        <p
-                          className={`truncate text-sm font-medium ${
+                        <span
+                          className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border transition-colors ${
                             todo.completed
-                              ? 'text-[var(--text-muted)] line-through'
-                              : 'text-[var(--text-primary)]'
+                              ? 'border-[var(--accent)] bg-[var(--accent)] text-[#0A0A0C]'
+                              : 'border-[var(--border-strong)] bg-[var(--bg-canvas)] text-transparent'
                           }`}
                         >
-                          {todo.title}
-                        </p>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
-                          <span>{todo.assigneeName}</span>
-                          {todo.dueDate && (
-                            <span
-                              className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] ${
-                                isOverdue
-                                  ? 'bg-red-500/18 text-red-300'
+                          <Check className="h-3.5 w-3.5" strokeWidth={1.75} />
+                        </span>
+                        <div className="min-w-0">
+                          <p
+                            className={`truncate text-sm font-medium transition-opacity ${
+                              todo.completed
+                                ? 'text-[var(--text-muted)] line-through opacity-75'
+                                : 'text-[var(--text-primary)]'
+                            }`}
+                          >
+                            {todo.title}
+                          </p>
+                          <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--text-secondary)]">
+                            <span>{todo.assigneeName}</span>
+                            {todo.dueDate && (
+                              <span
+                                className={`rounded-full px-1.5 py-0.5 font-mono text-[10px] tabular-nums ${
+                                  isOverdue
+                                    ? 'bg-red-500/18 text-red-300'
+                                    : isDueToday
+                                      ? 'bg-amber-500/18 text-amber-300'
+                                      : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
+                                }`}
+                              >
+                                {isOverdue
+                                  ? `Po terminie (${formatPolishDateKey(todo.dueDate)})`
                                   : isDueToday
-                                    ? 'bg-amber-500/18 text-amber-300'
-                                    : 'bg-[var(--bg-elevated)] text-[var(--text-muted)]'
-                              }`}
-                            >
-                              {isOverdue
-                                ? `Po terminie (${formatPolishDateKey(todo.dueDate)})`
-                                : isDueToday
-                                  ? 'Na dziś'
-                                  : formatPolishDateKey(todo.dueDate)}
-                            </span>
-                          )}
+                                    ? 'Na dziś'
+                                    : formatPolishDateKey(todo.dueDate)}
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    </button>
+                      </button>
 
-                    <button
-                      type="button"
-                      onClick={() => void onDeleteTodo(todo.id)}
-                      aria-label={`Usuń zadanie ${todo.title}`}
-                      className="shrink-0 rounded-lg p-1.5 text-[var(--text-muted)] hover:bg-red-500/12 hover:text-red-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  </li>
-                );
-              })}
+                      <button
+                        type="button"
+                        onClick={() => void onDeleteTodo(todo.id)}
+                        aria-label={`Usuń zadanie ${todo.title}`}
+                        className="flex h-11 w-11 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg text-[var(--text-muted)] hover:bg-red-500/12 hover:text-red-400"
+                      >
+                        <Trash2 className="h-4 w-4 sm:h-3.5 sm:w-3.5" strokeWidth={1.75} />
+                      </button>
+                    </motion.li>
+                  );
+                })}
+              </AnimatePresence>
             </ul>
           )}
         </section>
@@ -1529,18 +1559,18 @@ export function PlanPage({
           aria-label="Dodaj wydarzenie do planu"
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center"
         >
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-5 shadow-2xl">
+          <div className="obsidian-modal max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl p-5 sm:rounded-2xl">
             <div className="flex items-center justify-between gap-2">
-              <h3 className="text-base font-semibold text-[var(--text-primary)]">
+              <h3 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
                 Dodaj wydarzenie
               </h3>
               <button
                 type="button"
                 onClick={() => setAddEventOpen(false)}
                 aria-label="Zamknij"
-                className="rounded-xl p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)]"
+                className="rounded-xl p-1.5 text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -1737,15 +1767,17 @@ export function PlanPage({
           aria-label="Plan zajęć na uczelni"
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center"
         >
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-5 shadow-2xl space-y-5">
+          <div className="obsidian-modal max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-t-3xl p-5 sm:rounded-2xl space-y-5">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <GraduationCap className="h-5 w-5 text-sky-400" />
+              <div className="flex items-center gap-2.5">
+                <div className="obsidian-icon-box flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--accent)]">
+                  <GraduationCap className="h-5 w-5" strokeWidth={1.75} />
+                </div>
                 <div>
-                  <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                  <h3 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
                     Plan zajęć (Uczelnia)
                   </h3>
-                  <p className="text-[11px] text-sky-300">
+                  <p className="text-[11px] text-[var(--accent)] tabular-nums">
                     Aktualnie: {getIsoWeekParityLabel(todayKey)} (tydz.{' '}
                     {getIsoWeekNumber(todayKey)})
                   </p>
@@ -1932,12 +1964,14 @@ export function PlanPage({
           aria-label="Grafik pracy — szybkie stemplowanie zmian"
           className="fixed inset-0 z-50 flex items-end justify-center bg-black/75 p-3 backdrop-blur-sm sm:items-center"
         >
-          <div className="max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-5 shadow-2xl space-y-4">
+          <div className="obsidian-modal max-h-[92vh] w-full max-w-lg overflow-y-auto rounded-t-3xl p-5 sm:rounded-2xl space-y-4">
             <div className="flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <Briefcase className="h-5 w-5 text-indigo-400" />
+              <div className="flex items-center gap-2.5">
+                <div className="obsidian-icon-box flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--accent)]">
+                  <Briefcase className="h-5 w-5" strokeWidth={1.75} />
+                </div>
                 <div>
-                  <h3 className="text-base font-semibold text-[var(--text-primary)]">
+                  <h3 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
                     Grafik pracy — szybkie wpisywanie zmian
                   </h3>
                   <p className="text-[11px] text-[var(--text-secondary)]">

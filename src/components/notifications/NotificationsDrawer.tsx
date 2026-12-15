@@ -124,7 +124,7 @@ export function NotificationsDrawer({
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
             transition={{ type: 'spring', stiffness: 420, damping: 38 }}
-            className="relative z-10 flex h-full w-full max-w-md flex-col border-l border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl"
+            className="obsidian-modal relative z-10 flex h-full w-full max-w-md flex-col border-l border-y-0 border-r-0"
           >
             {/* Header */}
             <div className="border-b border-[var(--border-subtle)] px-5 py-4 safe-top space-y-2.5">
@@ -133,17 +133,17 @@ export function NotificationsDrawer({
                   <div className="flex items-center gap-2">
                     <h2
                       id="notifications-drawer-title"
-                      className="text-base font-semibold text-[var(--text-primary)]"
+                      className="text-base font-semibold tracking-tight text-[var(--text-primary)]"
                     >
                       Centrum Powiadomień
                     </h2>
                     {unreadCount > 0 && (
-                      <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 font-mono text-[11px] font-bold text-white">
+                      <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-rose-500 px-1.5 font-mono text-[11px] font-semibold text-white tabular-nums">
                         {unreadCount}
                       </span>
                     )}
                   </div>
-                  <p className="text-xs text-[var(--text-secondary)]">
+                  <p className="text-xs text-[var(--text-secondary)] tabular-nums">
                     {unreadCount > 0
                       ? `Masz ${unreadCount} ${
                           unreadCount === 1
@@ -160,9 +160,9 @@ export function NotificationsDrawer({
                   type="button"
                   onClick={onClose}
                   aria-label="Zamknij powiadomienia"
-                  className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:bg-white/[0.05] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
+                  className="flex h-10 w-10 items-center justify-center rounded-xl text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
                 >
-                  <X className="h-5 w-5" />
+                  <X className="h-5 w-5" strokeWidth={1.75} />
                 </button>
               </div>
 
@@ -172,7 +172,7 @@ export function NotificationsDrawer({
                   onClick={onMarkAllRead}
                   className="inline-flex min-h-[36px] w-full items-center justify-center gap-1.5 rounded-xl border border-[var(--accent-border)] bg-[var(--accent-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--accent)] transition-opacity hover:opacity-90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)]"
                 >
-                  <CheckCheck className="h-4 w-4" />
+                  <CheckCheck className="h-4 w-4" strokeWidth={1.75} />
                   <span>Oznacz wszystkie jako przeczytane</span>
                 </button>
               )}
@@ -182,7 +182,9 @@ export function NotificationsDrawer({
             <div className="flex-1 overflow-y-auto p-4 space-y-3">
               {notifications.length === 0 ? (
                 <div className="py-16 text-center">
-                  <Bell className="mx-auto h-8 w-8 text-[var(--text-muted)]" />
+                  <div className="obsidian-icon-box mx-auto flex h-12 w-12 items-center justify-center rounded-2xl text-[var(--text-muted)]">
+                    <Bell className="h-5 w-5" strokeWidth={1.75} />
+                  </div>
                   <p className="mt-3 text-sm font-medium text-[var(--text-primary)]">
                     Brak powiadomień
                   </p>
@@ -216,17 +218,17 @@ export function NotificationsDrawer({
                       key={notif.id}
                       className={`rounded-2xl border p-4 text-left transition-colors ${
                         kind === 'away_mode' && unreadForMe
-                          ? 'border-emerald-500/45 bg-emerald-500/10'
+                          ? 'border-emerald-500/35 bg-emerald-500/10'
                           : unreadForMe
-                            ? 'border-[var(--accent-border)] bg-[var(--bg-elevated)]/90'
-                            : 'border-[var(--border-subtle)] bg-[var(--bg-canvas)]/60 opacity-80'
+                            ? 'border-[var(--border-strong)] bg-[var(--bg-elevated)]'
+                            : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] opacity-80'
                       }`}
                     >
                       <div className="flex items-start gap-3">
                         <div
-                          className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${style.container}`}
+                          className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${style.container}`}
                         >
-                          <Icon className="h-4 w-4" />
+                          <Icon className="h-4 w-4" strokeWidth={1.75} />
                         </div>
 
                         <div className="min-w-0 flex-1">
@@ -242,12 +244,12 @@ export function NotificationsDrawer({
                                 {notif.title}
                               </p>
                             </div>
-                            <span className="shrink-0 text-[11px] text-[var(--text-muted)]">
+                            <span className="shrink-0 text-[11px] text-[var(--text-muted)] tabular-nums">
                               {notif.createdAt}
                             </span>
                           </div>
 
-                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                          <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)] tabular-nums">
                             <span>
                               {sentByMe
                                 ? `Wysłano do: ${notif.recipientName ?? 'Partner'}`
@@ -256,18 +258,18 @@ export function NotificationsDrawer({
                             {kind === 'shopping_summary' &&
                               typeof notif.boughtCount === 'number' &&
                               notif.boughtCount > 0 && (
-                                <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-300">
+                                <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-300 tabular-nums">
                                   Kupiono: {notif.boughtCount}
                                 </span>
                               )}
                             {plnAmount && (
-                              <span className="rounded-full bg-indigo-500/20 px-1.5 py-0.5 font-mono font-semibold text-indigo-200">
+                              <span className="rounded-full bg-indigo-500/20 px-1.5 py-0.5 font-mono font-semibold text-indigo-200 tabular-nums">
                                 {plnAmount}
                               </span>
                             )}
                             {notif.syncedToPulseForgeCount &&
                               notif.syncedToPulseForgeCount > 0 && (
-                                <span className="rounded-full bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px]">
+                                <span className="rounded-full bg-[var(--bg-card)] px-1.5 py-0.5 text-[10px] tabular-nums">
                                   +{notif.syncedToPulseForgeCount} w PulseForge
                                 </span>
                               )}

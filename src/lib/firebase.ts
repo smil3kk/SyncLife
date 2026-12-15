@@ -1,5 +1,13 @@
 import { getApp, getApps, initializeApp, type FirebaseApp } from 'firebase/app';
-import { getAuth, GoogleAuthProvider, type Auth } from 'firebase/auth';
+import {
+  browserLocalPersistence,
+  browserPopupRedirectResolver,
+  getAuth,
+  GoogleAuthProvider,
+  initializeAuth,
+  setPersistence,
+  type Auth,
+} from 'firebase/auth';
 import {
   getFirestore,
   initializeFirestore,
@@ -80,9 +88,30 @@ function initOfflineFirestore(firebaseApp: FirebaseApp): Firestore {
   }
 }
 
+/**
+ * Initializes Firebase Auth with `browserLocalPersistence` upfront so
+ * `signInWithPopup` can execute synchronously inside iOS Safari click handlers
+ * without any preceding `await setPersistence(...)`.
+ */
+function initFirebaseAuth(firebaseApp: FirebaseApp): Auth {
+  try {
+    return initializeAuth(firebaseApp, {
+      persistence: browserLocalPersistence,
+      popupRedirectResolver: browserPopupRedirectResolver,
+    });
+  } catch {
+    // Fallback if Auth was already initialized (e.g. Vite HMR)
+    const existingAuth = getAuth(firebaseApp);
+    void setPersistence(existingAuth, browserLocalPersistence).catch(() => {
+      // Ignore persistence errors in restricted storage environments
+    });
+    return existingAuth;
+  }
+}
+
 export const app: FirebaseApp = initFirebaseApp();
 export const db: Firestore = initOfflineFirestore(app);
-export const auth: Auth = getAuth(app);
+export const auth: Auth = initFirebaseAuth(app);
 export const storage: FirebaseStorage = getStorage(app);
 
 export const googleProvider = new GoogleAuthProvider();

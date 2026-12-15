@@ -6,6 +6,7 @@ import {
   Check,
   CheckSquare,
   Heart,
+  KeyRound,
   Loader2,
   Mic,
   MicOff,
@@ -18,9 +19,10 @@ import {
   X,
 } from 'lucide-react';
 import {
-  isGeminiConfigured,
+  isMissingApiKeyError,
   runSyncLifeAssistantWithGemini,
-} from '../../lib/gemini';
+} from '../../services/aiService';
+import { useAiKey } from '../../context/AiKeyContext';
 import {
   PET_FIELD_LABELS,
   type AssistantParsedAction,
@@ -68,6 +70,7 @@ export function VoiceAssistantModal({
   snapshot,
   onExecuteActions,
 }: VoiceAssistantModalProps) {
+  const { hasApiKey, openApiKeyModal } = useAiKey();
   const [inputText, setInputText] = useState('');
   const [recording, setRecording] = useState(false);
   const [speechError, setSpeechError] = useState<string | null>(null);
@@ -182,11 +185,23 @@ export function VoiceAssistantModal({
       setResult(turn);
       setEditableActions(turn.actions);
     } catch (err) {
-      setSpeechError(
-        err instanceof Error
-          ? err.message
-          : 'Nie udało się przeanalizować polecenia.'
-      );
+      if (isMissingApiKeyError(err)) {
+        setSpeechError(err.message);
+        openApiKeyModal({
+          reason:
+            'Aby uruchomić Asystenta AI (głos i tekst), dodaj swój własny klucz Gemini API.',
+          onKeySaved: () => {
+            setSpeechError(null);
+            void handleAnalyze(text);
+          },
+        });
+      } else {
+        setSpeechError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się przeanalizować polecenia.'
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -235,16 +250,16 @@ export function VoiceAssistantModal({
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-3xl border border-[var(--border-strong)] bg-[var(--bg-card)] p-5 shadow-2xl space-y-4"
+        className="obsidian-modal max-h-[92vh] w-full max-w-xl overflow-y-auto rounded-t-3xl p-5 sm:rounded-2xl space-y-4"
       >
         {/* Header */}
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent-soft)] text-[var(--accent)]">
-              <Sparkles className="h-5 w-5" />
+            <div className="obsidian-icon-box flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--accent)]">
+              <Sparkles className="h-5 w-5" strokeWidth={1.75} />
             </div>
             <div>
-              <h2 className="text-base font-semibold text-[var(--text-primary)]">
+              <h2 className="text-base font-semibold tracking-tight text-[var(--text-primary)]">
                 Asystent AI · Głos i Tekst
               </h2>
               <p className="text-xs text-[var(--text-secondary)]">
@@ -256,11 +271,30 @@ export function VoiceAssistantModal({
             type="button"
             onClick={onClose}
             aria-label="Zamknij Asystenta AI"
-            className="rounded-xl p-1.5 text-[var(--text-muted)] hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-[var(--text-muted)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
           >
-            <X className="h-5 w-5" />
+            <X className="h-5 w-5" strokeWidth={1.75} />
           </button>
         </div>
+
+        {!hasApiKey && (
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/30 bg-amber-500/10 px-3.5 py-2.5 text-xs text-amber-200">
+            <span>Dodaj własny klucz Gemini API, aby korzystać z Asystenta AI.</span>
+            <button
+              type="button"
+              onClick={() =>
+                openApiKeyModal({
+                  reason:
+                    'Aby uruchomić Asystenta AI (głos i tekst), dodaj swój klucz Gemini API.',
+                })
+              }
+              className="inline-flex min-h-[32px] items-center gap-1 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/30"
+            >
+              <KeyRound className="h-3.5 w-3.5" strokeWidth={1.75} />
+              <span>Dodaj klucz API</span>
+            </button>
+          </div>
+        )}
 
         {/* Voice Microphone + Text Input Bar */}
         <form
@@ -275,19 +309,19 @@ export function VoiceAssistantModal({
               type="button"
               onClick={toggleRecording}
               aria-label={recording ? 'Zatrzymaj nagrywanie' : 'Nagraj polecenie głosowe (pl-PL)'}
-              className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] ${
+              className={`relative flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ring-focus)] ${
                 recording
-                  ? 'border-rose-400 bg-rose-500 text-white shadow-lg shadow-rose-500/35'
-                  : 'border-[var(--border-strong)] bg-[var(--bg-elevated)] text-[var(--text-primary)] hover:border-[var(--accent)]'
+                  ? 'border-rose-400/60 bg-rose-500 text-white'
+                  : 'border-[var(--border-subtle)] bg-[var(--bg-surface)] text-[var(--text-primary)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-elevated)]'
               }`}
             >
               {recording && (
-                <span className="absolute inset-0 animate-ping rounded-2xl bg-rose-500/45" />
+                <span className="absolute inset-0 animate-ping rounded-xl bg-rose-500/35" />
               )}
               {recording ? (
-                <MicOff className="relative z-10 h-5 w-5" />
+                <MicOff className="relative z-10 h-5 w-5" strokeWidth={1.75} />
               ) : (
-                <Mic className="relative z-10 h-5 w-5 text-[var(--accent)]" />
+                <Mic className="relative z-10 h-5 w-5 text-[var(--accent)]" strokeWidth={1.75} />
               )}
             </button>
 
@@ -387,9 +421,9 @@ export function VoiceAssistantModal({
                 <span className="opacity-75">
                   {result.source === 'gemini'
                     ? 'Gemini AI'
-                    : isGeminiConfigured
+                    : hasApiKey
                       ? 'Tryb zapasowy'
-                      : 'Tryb lokalny (Demo)'}
+                      : 'Tryb lokalny'}
                 </span>
               </div>
               <p className="mt-1.5 text-sm leading-relaxed text-[var(--text-primary)]">
@@ -625,7 +659,7 @@ export function VoiceAssistantModal({
                   {executing ? (
                     <Loader2 className="h-4 w-4 animate-spin" />
                   ) : (
-                    <Check className="h-4 w-4" strokeWidth={2.5} />
+                    <Check className="h-4 w-4" strokeWidth={1.75} />
                   )}
                   <span>
                     {executing

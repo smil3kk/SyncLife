@@ -89,7 +89,7 @@ function ProgressRing({
         <span className="font-mono text-base font-bold text-[var(--text-primary)] tabular-nums">
           {completed}/{target}
         </span>
-        <span className="text-[10px] font-medium text-[var(--text-muted)]">
+        <span className="text-[10px] font-medium text-[var(--text-muted)] tabular-nums">
           {clamped}%
         </span>
       </div>
@@ -299,7 +299,7 @@ export function GymFitnessSection({
         >
           {justLogged ? (
             <>
-              <Check className="h-5 w-5" strokeWidth={2.5} />
+              <Check className="h-5 w-5" strokeWidth={1.75} />
               <span>Brawo! Trening ({selectedTag}) zapisany!</span>
             </>
           ) : (

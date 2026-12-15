@@ -21,8 +21,13 @@ import type {
 } from '../../types/synclife';
 import { formatPln } from '../../utils/householdLogic';
 import { APARTMENT_ROOMS } from '../../utils/wishlistHelpers';
-import { compareProductsWithGemini, isGeminiConfigured } from '../../lib/gemini';
+import {
+  compareProductsWithGemini,
+  isMissingApiKeyError,
+} from '../../services/aiService';
+import { useAiKey } from '../../context/AiKeyContext';
 import type { NewWishlistItemPayload } from './ApartmentWishlistView';
+import { AiContentSkeleton } from '../common/ViewSkeleton';
 
 export interface SaveComparisonPayload {
   queryTitle: string;
@@ -50,6 +55,7 @@ export function ProductComparatorModal({
   onDeleteComparison,
   onAddToWishlist,
 }: ProductComparatorModalProps) {
+  const { hasApiKey, openApiKeyModal } = useAiKey();
   const [option1, setOption1] = useState('');
   const [option2, setOption2] = useState('');
   const [showThird, setShowThird] = useState(false);
@@ -114,11 +120,20 @@ export function ProductComparatorModal({
       setActiveResult(fullPayload);
       await onSaveComparison(fullPayload);
     } catch (err) {
-      setError(
-        err instanceof Error
-          ? err.message
-          : 'Nie udało się przeprowadzić porównania AI.'
-      );
+      if (isMissingApiKeyError(err)) {
+        setError(err.message);
+        openApiKeyModal({
+          reason:
+            'Aby uruchomić AI Porównywarkę produktów, dodaj swój własny klucz Gemini API.',
+          onKeySaved: () => setError(null),
+        });
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : 'Nie udało się przeprowadzić porównania AI.'
+        );
+      }
     } finally {
       setComparing(false);
     }
@@ -184,18 +199,18 @@ export function ProductComparatorModal({
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 20 }}
             transition={{ duration: 0.18 }}
-            className="relative z-10 flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl border border-[var(--border-subtle)] bg-[var(--bg-card)] shadow-2xl sm:rounded-3xl"
+            className="obsidian-modal relative z-10 flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-t-3xl sm:rounded-2xl"
           >
             {/* Header */}
             <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-subtle)] px-5 py-4">
               <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--accent-soft)] text-[var(--accent)]">
-                  <Scale className="h-4 w-4" />
+                <div className="obsidian-icon-box flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[var(--accent)]">
+                  <Scale className="h-4 w-4" strokeWidth={1.75} />
                 </div>
                 <div className="min-w-0">
                   <h2
                     id="ai-comparator-title"
-                    className="truncate text-base font-semibold text-[var(--text-primary)]"
+                    className="truncate text-base font-semibold tracking-tight text-[var(--text-primary)]"
                   >
                     AI Porównywarka
                   </h2>
@@ -208,9 +223,9 @@ export function ProductComparatorModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Zamknij porównywarkę"
-                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+                className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[var(--text-secondary)] transition-colors hover:bg-[var(--bg-elevated)] hover:text-[var(--text-primary)]"
               >
-                <X className="h-5 w-5" />
+                <X className="h-5 w-5" strokeWidth={1.75} />
               </button>
             </div>
 
@@ -226,14 +241,27 @@ export function ProductComparatorModal({
                 </div>
               )}
 
-              {!isGeminiConfigured && (
-                <div className="flex items-start gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200">
-                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
-                  <span>
-                    Brak klucza <code className="font-mono">VITE_GEMINI_API_KEY</code> w{' '}
-                    <code className="font-mono">.env</code> — dodaj klucz Gemini, aby
-                    uruchamiać nowe porównania. Zapisana historia porównań działa poniżej.
-                  </span>
+              {!hasApiKey && (
+                <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-2xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200">
+                  <div className="flex items-start gap-2.5 min-w-0">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-amber-400" />
+                    <span>
+                      Dodaj swój klucz Gemini API, aby uruchamiać nowe porównania. Zapisana historia porównań działa poniżej.
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      openApiKeyModal({
+                        reason:
+                          'Dodaj swój klucz Gemini API, aby uruchomić AI Porównywarkę produktów.',
+                        onKeySaved: () => setError(null),
+                      })
+                    }
+                    className="inline-flex min-h-[32px] shrink-0 items-center gap-1 rounded-lg bg-amber-400/20 px-2.5 py-1 text-[11px] font-semibold text-amber-100 hover:bg-amber-400/30"
+                  >
+                    <span>Dodaj klucz API</span>
+                  </button>
                 </div>
               )}
 
@@ -385,6 +413,10 @@ export function ProductComparatorModal({
               </form>
 
               {/* Active Comparison Side-by-Side Result */}
+              {comparing && (
+                <AiContentSkeleton label="Porównywanie cen, parametrów i opinii..." />
+              )}
+
               {activeResult && (
                 <section className="space-y-3.5">
                   <div className="rounded-2xl border border-[var(--accent-border)] bg-[var(--accent-soft)] p-4">
