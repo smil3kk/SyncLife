@@ -154,7 +154,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                         {item.message}
                       </p>
                       {item.description && (
-                        <p className="mt-0.5 truncate text-[11px] text-[var(--text-secondary)] tabular-nums">
+                        <p className="mt-0.5 break-words text-[11px] leading-relaxed text-[var(--text-secondary)] tabular-nums">
                           {item.description}
                         </p>
                       )}

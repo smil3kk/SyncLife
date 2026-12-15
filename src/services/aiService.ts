@@ -326,28 +326,117 @@ function mapGeminiError(err: unknown, fallbackMessage: string): Error {
 }
 
 /**
- * Sends a lightweight test request to `GEMINI_MODEL` using the provided candidate key
- * (or the currently stored key) to verify connectivity and authorization.
+ * Extracts the exact error message returned by the Gemini API / SDK without
+ * masking status codes or server details behind generic fallbacks.
+ */
+export function extractExactGeminiApiErrorMessage(err: unknown): string {
+  const tryParseJsonMessage = (raw: string): string | null => {
+    const trimmed = raw.trim();
+    if (!trimmed.startsWith('{')) return null;
+    try {
+      const parsed = JSON.parse(trimmed) as {
+        error?: { message?: unknown; status?: unknown; code?: unknown };
+        message?: unknown;
+      };
+      const apiErr = parsed.error;
+      if (apiErr && typeof apiErr.message === 'string' && apiErr.message.trim()) {
+        const codePart =
+          typeof apiErr.code === 'number' || typeof apiErr.code === 'string'
+            ? `${apiErr.code} `
+            : '';
+        const statusPart =
+          typeof apiErr.status === 'string' && apiErr.status.trim()
+            ? `(${apiErr.status.trim()}) `
+            : '';
+        return `${codePart}${statusPart}${apiErr.message.trim()}`.trim();
+      }
+      if (typeof parsed.message === 'string' && parsed.message.trim()) {
+        return parsed.message.trim();
+      }
+    } catch {
+      // Not valid JSON — return raw text below
+    }
+    return null;
+  };
+
+  if (err instanceof Error) {
+    const raw = err.message?.trim() ?? '';
+    const parsed = tryParseJsonMessage(raw);
+    if (parsed) return parsed;
+    if (raw) return raw;
+  }
+
+  if (typeof err === 'object' && err !== null) {
+    const record = err as Record<string, unknown>;
+    if (
+      typeof record.error === 'object' &&
+      record.error !== null &&
+      typeof (record.error as Record<string, unknown>).message === 'string'
+    ) {
+      const nested = (record.error as Record<string, unknown>).message as string;
+      if (nested.trim()) return nested.trim();
+    }
+    if (typeof record.message === 'string' && record.message.trim()) {
+      const parsed = tryParseJsonMessage(record.message);
+      return parsed ?? record.message.trim();
+    }
+    if (typeof record.statusText === 'string' && record.statusText.trim()) {
+      const status = typeof record.status === 'number' ? `${record.status} ` : '';
+      return `${status}${record.statusText.trim()}`.trim();
+    }
+  }
+
+  if (typeof err === 'string' && err.trim()) {
+    return tryParseJsonMessage(err) ?? err.trim();
+  }
+
+  return 'Nieznany błąd odpowiedzi serwera Gemini API.';
+}
+
+const TEST_KEY_TIMEOUT_MS = 15_000;
+
+/**
+ * Sends a lightweight test request to `GEMINI_MODEL` (`gemini-4-hydrogen`)
+ * using the provided candidate key (or the currently stored key) to verify
+ * connectivity and authorization. Always cleans up timers via try/catch/finally
+ * and surfaces the exact API error message on failure.
  */
 export async function testGeminiApiKey(
   candidateKey?: string
 ): Promise<{ ok: true; model: string }> {
   const client = createGeminiClient(candidateKey);
+  let timeoutId: ReturnType<typeof setTimeout> | undefined;
+
   try {
-    const interaction = await client.interactions.create({
-      model: GEMINI_MODEL,
-      input: 'Odpowiedz jednym słowem: OK',
-      store: false,
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(
+          new Error(
+            `Przekroczono czas oczekiwania na odpowiedź serwera Gemini (${TEST_KEY_TIMEOUT_MS / 1000} s).`
+          )
+        );
+      }, TEST_KEY_TIMEOUT_MS);
     });
+
+    const interaction = await Promise.race([
+      client.interactions.create({
+        model: GEMINI_MODEL,
+        input: 'Odpowiedz jednym słowem: OK',
+        store: false,
+      }),
+      timeoutPromise,
+    ]);
+
     if (!interaction || typeof interaction.output_text !== 'string') {
-      throw new Error('Model nie zwrócił poprawnej odpowiedzi testowej.');
+      throw new Error('Serwer Gemini API nie zwrócił poprawnej odpowiedzi tekstowej.');
     }
     return { ok: true, model: GEMINI_MODEL };
   } catch (err) {
-    throw mapGeminiError(
-      err,
-      'Nie udało się zweryfikować klucza Gemini API. Spróbuj ponownie.'
-    );
+    throw new Error(extractExactGeminiApiErrorMessage(err));
+  } finally {
+    if (timeoutId !== undefined) {
+      clearTimeout(timeoutId);
+    }
   }
 }
 

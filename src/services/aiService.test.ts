@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   clearGeminiApiKey,
+  extractExactGeminiApiErrorMessage,
   GEMINI_API_KEY_STORAGE_KEY,
   GEMINI_MODEL,
   getRequiredGeminiApiKey,
@@ -132,4 +133,33 @@ test('strict BYOK reads/writes exclusively localStorage and never falls back to 
     if (prevViteEnv === undefined) delete process.env.VITE_GEMINI_API_KEY;
     else process.env.VITE_GEMINI_API_KEY = prevViteEnv;
   }
+});
+
+test('extractExactGeminiApiErrorMessage preserves exact Google API error details', () => {
+  const jsonWrapped = new Error(
+    JSON.stringify({
+      error: {
+        code: 400,
+        message: 'API key not valid. Please pass a valid API key.',
+        status: 'INVALID_ARGUMENT',
+      },
+    })
+  );
+  assert.equal(
+    extractExactGeminiApiErrorMessage(jsonWrapped),
+    '400 (INVALID_ARGUMENT) API key not valid. Please pass a valid API key.'
+  );
+
+  const nestedObj = {
+    error: { message: 'Model gemini-4-hydrogen is not found for API version v1beta.' },
+  };
+  assert.equal(
+    extractExactGeminiApiErrorMessage(nestedObj),
+    'Model gemini-4-hydrogen is not found for API version v1beta.'
+  );
+
+  assert.equal(
+    extractExactGeminiApiErrorMessage(new Error('403 Forbidden: quota exceeded')),
+    '403 Forbidden: quota exceeded'
+  );
 });

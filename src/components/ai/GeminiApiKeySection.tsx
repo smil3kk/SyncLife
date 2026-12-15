@@ -15,6 +15,7 @@ import {
 import { useAiKey } from '../../context/AiKeyContext';
 import { useToast } from '../../context/ToastContext';
 import {
+  extractExactGeminiApiErrorMessage,
   GEMINI_MODEL,
   testGeminiApiKey,
   validateGeminiApiKey,
@@ -94,12 +95,9 @@ export function GeminiApiKeySection({
         onSaved();
       }
     } catch (err) {
-      const msg =
-        err instanceof Error
-          ? err.message
-          : 'Nie udało się przetestować klucza Gemini API.';
-      setError(msg);
-      toast.error(msg);
+      const exactMsg = extractExactGeminiApiErrorMessage(err);
+      setError(exactMsg);
+      toast.error('Błąd odpowiedzi API Gemini', exactMsg);
     } finally {
       setTesting(false);
     }
